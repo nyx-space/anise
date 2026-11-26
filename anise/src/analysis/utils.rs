@@ -195,7 +195,13 @@ where
             if y_prev * y_next < 0.0 {
                 brackets.push((t, t + step));
             }
+            // Advance by the step that was just evaluated: the updated step is for the
+            // next scan only. Advancing by it here would move `t` past the epoch where
+            // `y_next` was computed, so any crossing in between is never bracketed.
+            y_prev = y_next;
+            t += step;
             step = next_step.clamp(min_step, max_step);
+            continue;
         }
         y_prev = y_next;
         t += step;
@@ -253,5 +259,46 @@ mod ut_analysis_utils {
             assert!(value.abs() < 1e-2, "spurious event at {root}: {value}");
         }
         assert_eq!(roots.len(), 2, "{roots:?}");
+    }
+
+    #[test]
+    fn inbound_radius_crossing_is_bracketed() {
+        // The radius of this orbit sweeps from 9,600 km at apoapsis down to 6,400 km at
+        // periapsis, so it descends through 7,000 km exactly once over the second half of
+        // the orbit. Scanning from apoapsis starts in the flat part of the curve, where the
+        // scanner grows its step, and that crossing must still be bracketed.
+        let almanac = Almanac::default();
+        let frame = EARTH_J2000.with_mu_km3_s2(398_600.435_436);
+        let epoch = Epoch::from_gregorian_utc_at_midnight(2025, 1, 1);
+        let orbit = Orbit::keplerian(8000.0, 0.2, 30.0, 0.0, 0.0, 0.0, epoch, frame);
+        let half_period = 0.5 * orbit.period().unwrap();
+
+        let event = Event {
+            scalar: ScalarExpr::Element(OrbitalElement::Rmag),
+            condition: Condition::Equals(7000.0),
+            epoch_precision: Unit::Millisecond * 100,
+            ab_corr: None,
+        };
+
+        let f_eval = |epoch: Epoch| event.eval(orbit.at_epoch(epoch).unwrap(), &almanac);
+
+        let brackets = adaptive_step_scanner(
+            f_eval,
+            &event,
+            epoch + half_period,
+            epoch + 2.0 * half_period,
+        )
+        .unwrap();
+
+        let roots = brackets
+            .iter()
+            .filter_map(|(start, end)| {
+                brent_solver(f_eval, event.epoch_precision, *start, *end).ok()
+            })
+            .collect::<Vec<Epoch>>();
+
+        assert_eq!(roots.len(), 1, "{brackets:?} -> {roots:?}");
+        let radius_km = orbit.at_epoch(roots[0]).unwrap().rmag_km();
+        assert!((radius_km - 7000.0).abs() < 1.0, "{radius_km} km");
     }
 }
