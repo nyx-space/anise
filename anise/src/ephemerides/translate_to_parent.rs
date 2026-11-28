@@ -41,6 +41,7 @@ impl Almanac {
         &self,
         source_ephem_id: i32,
         epoch_et_s: f64,
+        compute_velocity: bool,
     ) -> Result<(Vector3, Vector3, Frame), EphemerisError> {
         // First, let's find the SPK summary for this frame.
         let (summary, spk_no, daf_idx, idx_in_spk) =
@@ -62,7 +63,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type2ChebyshevTriplet => {
@@ -71,7 +72,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type3ChebyshevSextuplet => {
@@ -80,7 +81,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type8LagrangeEqualStep => {
@@ -89,7 +90,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type9LagrangeUnequalStep => {
@@ -98,7 +99,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type12HermiteEqualStep => {
@@ -107,7 +108,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type13HermiteUnequalStep => {
@@ -116,7 +117,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type21ExtendedModifiedDifferenceArray => {
@@ -125,7 +126,7 @@ impl Almanac {
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.evaluate(epoch_et_s, summary)
+                data.evaluate(epoch_et_s, summary, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             dtype => {
@@ -157,7 +158,7 @@ impl Almanac {
         epoch: Epoch,
     ) -> Result<CartesianState, EphemerisError> {
         let (radius_km, velocity_km_s, frame) =
-            self.translation_parts_to_parent(source.ephemeris_id, epoch.to_et_seconds())?;
+            self.translation_parts_to_parent(source.ephemeris_id, epoch.to_et_seconds(), true)?;
 
         Ok(CartesianState {
             radius_km,
@@ -178,7 +179,29 @@ impl Almanac {
         epoch: Epoch,
     ) -> Result<CartesianState, EphemerisError> {
         let (radius_km, velocity_km_s, frame) =
-            self.translation_parts_to_parent(source_ephem_id, epoch.to_et_seconds())?;
+            self.translation_parts_to_parent(source_ephem_id, epoch.to_et_seconds(), true)?;
+
+        Ok(CartesianState {
+            radius_km,
+            velocity_km_s,
+            epoch,
+            frame,
+        })
+    }
+
+    /// Returns the position of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
+    /// Important: the Orbit's velocity will be zeroed in this call.
+    ///
+    /// :type source_id: int
+    /// :type epoch: Epoch
+    /// :rtype: Orbit
+    pub fn position_to_parent(
+        &self,
+        source_ephem_id: NaifId,
+        epoch: Epoch,
+    ) -> Result<CartesianState, EphemerisError> {
+        let (radius_km, velocity_km_s, frame) =
+            self.translation_parts_to_parent(source_ephem_id, epoch.to_et_seconds(), false)?;
 
         Ok(CartesianState {
             radius_km,

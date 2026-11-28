@@ -78,12 +78,19 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> Result<f64, EphemerisError> {
-        let obs_to_sun =
-            self.translate(SUN, Frame::from_ephem_icrs(observer_id), epoch, ab_corr)?;
+        // Compute only the position for both of these.
+        let obs_to_sun = self.translate(
+            SUN,
+            Frame::from_ephem_icrs(observer_id),
+            epoch,
+            false,
+            ab_corr,
+        )?;
         let obs_to_target = self.translate(
             target_id,
             Frame::from_ephem_icrs(observer_id),
             epoch,
+            false,
             ab_corr,
         )?;
 

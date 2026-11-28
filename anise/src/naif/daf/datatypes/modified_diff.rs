@@ -104,11 +104,12 @@ impl<'a> NAIFDataSet<'a> for ModifiedDiffType1<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
+        compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
         let rcrd_idx = record_index(self.epoch_data, summary, epoch_et_s)?;
         let record = self.nth_record(rcrd_idx).context(InterpDecodingSnafu)?;
         record.check_orders_and_nodes()?;
-        Ok(record.to_pos_vel(epoch_et_s))
+        Ok(record.to_pos_vel(epoch_et_s, compute_derivative))
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -215,11 +216,12 @@ impl<'a> NAIFDataSet<'a> for ModifiedDiffType21<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
+        compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
         let rcrd_idx = record_index(self.epoch_data, summary, epoch_et_s)?;
         let record = self.nth_record(rcrd_idx).context(InterpDecodingSnafu)?;
         record.check_orders_and_nodes()?;
-        Ok(record.to_pos_vel(epoch_et_s))
+        Ok(record.to_pos_vel(epoch_et_s, compute_derivative))
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -393,7 +395,7 @@ impl<'a> ModifiedDiffRecord<'a> {
         Ok(())
     }
 
-    pub fn to_pos_vel(&self, epoch_et_s: f64) -> (Vector3, Vector3) {
+    pub(crate) fn to_pos_vel(&self, epoch_et_s: f64, compute_velocity: bool) -> (Vector3, Vector3) {
         let maxdim = self.nodes.len();
 
         //  Set up for the computation of the various differences.
@@ -466,23 +468,25 @@ impl<'a> ModifiedDiffRecord<'a> {
         ks -= 1;
 
         // 6. Perform velocity interpolation.
-        for i in 0..3 {
-            let component_order = self.kq[i] as usize;
-            let mut poly_sum_vel = 0.0;
+        if compute_velocity {
+            for i in 0..3 {
+                let component_order = self.kq[i] as usize;
+                let mut poly_sum_vel = 0.0;
 
-            for j in 0..component_order {
-                // The index into the flat dt block is the same as for position.
-                let dt_idx = i * maxdim + j;
-                poly_sum_vel += self.mod_diff_array[dt_idx] * w[j + ks];
+                for j in 0..component_order {
+                    // The index into the flat dt block is the same as for position.
+                    let dt_idx = i * maxdim + j;
+                    poly_sum_vel += self.mod_diff_array[dt_idx] * w[j + ks];
+                }
+
+                let refvel = match i {
+                    0 => self.ref_vx_km_s,
+                    1 => self.ref_vy_km_s,
+                    2 => self.ref_vz_km_s,
+                    _ => unreachable!(),
+                };
+                vel_km_s[i] = refvel + delta * poly_sum_vel;
             }
-
-            let refvel = match i {
-                0 => self.ref_vx_km_s,
-                1 => self.ref_vy_km_s,
-                2 => self.ref_vz_km_s,
-                _ => unreachable!(),
-            };
-            vel_km_s[i] = refvel + delta * poly_sum_vel;
         }
 
         (pos_km, vel_km_s)
@@ -590,14 +594,14 @@ mod ut_spk1 {
         let oversized_kqmax1 = build(100.0, 1.0);
         let set = ModifiedDiffType1::from_f64_slice(&oversized_kqmax1).unwrap();
         assert!(matches!(
-            set.evaluate(0.0, &summary),
+            set.evaluate(0.0, &summary, true),
             Err(InterpolationError::CorruptedData { .. })
         ));
 
         let oversized_kq = build(2.0, 100.0);
         let set = ModifiedDiffType1::from_f64_slice(&oversized_kq).unwrap();
         assert!(matches!(
-            set.evaluate(0.0, &summary),
+            set.evaluate(0.0, &summary, true),
             Err(InterpolationError::CorruptedData { .. })
         ));
     }
@@ -632,12 +636,12 @@ mod ut_spk1 {
         // A zero first node is divided by in the recurrence, so it must be rejected.
         let zero_node = build(0.0);
         let set = ModifiedDiffType1::from_f64_slice(&zero_node).unwrap();
-        assert!(set.evaluate(0.0, &summary).is_err());
+        assert!(set.evaluate(0.0, &summary, false).is_err());
 
         // A non-zero node evaluates without error.
         let valid = build(1.0);
         let set = ModifiedDiffType1::from_f64_slice(&valid).unwrap();
-        assert!(set.evaluate(0.0, &summary).is_ok());
+        assert!(set.evaluate(0.0, &summary, false).is_ok());
     }
 }
 
@@ -681,6 +685,9 @@ mod ut_spk21 {
         slice[113] = 1.0; // num_records
 
         let set = ModifiedDiffType21::from_f64_slice(&slice).unwrap();
-        assert!(set.evaluate(0.0, &SPKSummaryRecord::default()).is_ok());
+        assert!(
+            set.evaluate(0.0, &SPKSummaryRecord::default(), true)
+                .is_ok()
+        );
     }
 }

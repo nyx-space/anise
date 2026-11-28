@@ -16,7 +16,9 @@ use crate::{
     errors::{DecodingError, IntegrityError, TooFewDoublesSnafu},
     math::{
         Vector3,
-        interpolation::{InterpDecodingSnafu, InterpolationError, chebyshev_eval},
+        interpolation::{
+            InterpDecodingSnafu, InterpolationError, chebyshev_eval, chebyshev_eval_no_deriv,
+        },
     },
     naif::daf::{NAIFDataRecord, NAIFDataSet, NAIFSummaryRecord},
 };
@@ -202,6 +204,7 @@ impl<'a> NAIFDataSet<'a> for Type2ChebyshevSet<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
+        compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
         let spline_idx = self.spline_idx(epoch_et_s, summary)?;
 
@@ -215,17 +218,30 @@ impl<'a> NAIFDataSet<'a> for Type2ChebyshevSet<'a> {
 
         let normalized_time = (epoch_et_s - record.midpoint_et_s) / radius_s;
 
-        let (state, rate) = chebyshev_eval(
-            normalized_time,
-            record.x_coeffs,
-            record.y_coeffs,
-            record.z_coeffs,
-            radius_s,
-            epoch_et_s,
-            self.degree(),
-        )?;
-
-        Ok((state, rate))
+        if compute_derivative {
+            chebyshev_eval(
+                normalized_time,
+                record.x_coeffs,
+                record.y_coeffs,
+                record.z_coeffs,
+                radius_s,
+                epoch_et_s,
+                self.degree(),
+            )
+        } else {
+            Ok((
+                chebyshev_eval_no_deriv(
+                    normalized_time,
+                    record.x_coeffs,
+                    record.y_coeffs,
+                    record.z_coeffs,
+                    radius_s,
+                    epoch_et_s,
+                    self.degree(),
+                )?,
+                Vector3::zeros(),
+            ))
+        }
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -515,7 +531,7 @@ mod chebyshev_ut {
         let epoch = 12.0;
         assert_eq!(dataset.spline_idx(epoch, &shifted_summary).unwrap(), 2);
 
-        let (state, _) = dataset.evaluate(epoch, &shifted_summary).unwrap();
+        let (state, _) = dataset.evaluate(epoch, &shifted_summary, true).unwrap();
         assert_eq!(state[0], 2.0);
         assert_eq!(state[1], 20.0);
         assert_eq!(state[2], 200.0);
@@ -544,7 +560,7 @@ mod chebyshev_ut {
         let epoch = 1000.0;
         assert_eq!(dataset.spline_idx(epoch, &summary).unwrap(), 1);
         // The full evaluate path must not panic on this input.
-        let _ = dataset.evaluate(epoch, &summary);
+        let _ = dataset.evaluate(epoch, &summary, true);
     }
 
     #[test]
@@ -568,14 +584,14 @@ mod chebyshev_ut {
         let non_finite_radius = [0.0, f64::INFINITY, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 1.0];
         let dataset = Type2ChebyshevSet::from_f64_slice(&non_finite_radius).unwrap();
         assert!(
-            dataset.evaluate(0.5, &summary).is_err(),
+            dataset.evaluate(0.5, &summary, true).is_err(),
             "a non-finite record radius must error, not panic"
         );
 
         let non_finite_midpoint = [f64::NAN, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 1.0];
         let dataset = Type2ChebyshevSet::from_f64_slice(&non_finite_midpoint).unwrap();
         assert!(
-            dataset.evaluate(0.5, &summary).is_err(),
+            dataset.evaluate(0.5, &summary, true).is_err(),
             "a non-finite record midpoint must error, not panic"
         );
     }

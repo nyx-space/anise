@@ -16,7 +16,7 @@ use crate::{
     errors::{DecodingError, IntegrityError, TooFewDoublesSnafu},
     math::{
         Vector3,
-        interpolation::{InterpDecodingSnafu, InterpolationError, chebyshev_eval_poly},
+        interpolation::{InterpDecodingSnafu, InterpolationError, chebyshev_eval_no_deriv},
     },
     naif::daf::{NAIFDataRecord, NAIFDataSet, NAIFSummaryRecord},
 };
@@ -203,6 +203,7 @@ impl<'a> NAIFDataSet<'a> for Type3ChebyshevSet<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
+        compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
         let spline_idx = self.spline_idx(epoch_et_s, summary)?;
 
@@ -215,24 +216,29 @@ impl<'a> NAIFDataSet<'a> for Type3ChebyshevSet<'a> {
 
         let normalized_time = (epoch_et_s - record.midpoint_et_s) / radius_s;
 
-        let mut state = Vector3::zeros();
-        let mut rate = Vector3::zeros();
+        let state = chebyshev_eval_no_deriv(
+            normalized_time,
+            record.x_coeffs,
+            record.y_coeffs,
+            record.z_coeffs,
+            radius_s,
+            epoch_et_s,
+            self.degree(),
+        )?;
 
-        for (cno, coeffs) in [record.x_coeffs, record.y_coeffs, record.z_coeffs]
-            .iter()
-            .enumerate()
-        {
-            let val = chebyshev_eval_poly(normalized_time, coeffs, epoch_et_s, self.degree())?;
-            state[cno] = val;
-        }
-
-        for (cno, coeffs) in [record.vx_coeffs, record.vy_coeffs, record.vz_coeffs]
-            .iter()
-            .enumerate()
-        {
-            let val = chebyshev_eval_poly(normalized_time, coeffs, epoch_et_s, self.degree())?;
-            rate[cno] = val;
-        }
+        let rate = if compute_derivative {
+            chebyshev_eval_no_deriv(
+                normalized_time,
+                record.vx_coeffs,
+                record.vy_coeffs,
+                record.vz_coeffs,
+                radius_s,
+                epoch_et_s,
+                self.degree(),
+            )?
+        } else {
+            Vector3::zeros()
+        };
 
         Ok((state, rate))
     }
@@ -540,7 +546,7 @@ mod chebyshev_ut {
         let epoch = 12.0;
         assert_eq!(dataset.spline_idx(epoch, &shifted_summary).unwrap(), 2);
 
-        let (state, rate) = dataset.evaluate(epoch, &shifted_summary).unwrap();
+        let (state, rate) = dataset.evaluate(epoch, &shifted_summary, true).unwrap();
         assert_eq!(state[0], 2.0);
         assert_eq!(state[1], 20.0);
         assert_eq!(state[2], 200.0);
@@ -572,7 +578,7 @@ mod chebyshev_ut {
         let epoch = 1000.0;
         assert_eq!(dataset.spline_idx(epoch, &summary).unwrap(), 1);
         // The full evaluate path must not panic on this input.
-        let _ = dataset.evaluate(epoch, &summary);
+        let _ = dataset.evaluate(epoch, &summary, true);
     }
 
     #[test]
@@ -609,7 +615,7 @@ mod chebyshev_ut {
         ];
         let dataset = Type3ChebyshevSet::from_f64_slice(&non_finite_radius).unwrap();
         assert!(
-            dataset.evaluate(0.5, &summary).is_err(),
+            dataset.evaluate(0.5, &summary, true).is_err(),
             "a non-finite record radius must error, not panic"
         );
 
@@ -629,7 +635,7 @@ mod chebyshev_ut {
         ];
         let dataset = Type3ChebyshevSet::from_f64_slice(&non_finite_midpoint).unwrap();
         assert!(
-            dataset.evaluate(0.5, &summary).is_err(),
+            dataset.evaluate(0.5, &summary, true).is_err(),
             "a non-finite record midpoint must error, not panic"
         );
     }

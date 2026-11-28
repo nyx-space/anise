@@ -31,7 +31,7 @@ use crate::prelude::Frame;
 pub const MAX_TREE_DEPTH: usize = 8;
 
 impl Almanac {
-    /// Returns the Cartesian state of the target frame as seen from the observer frame at the provided epoch, and optionally given the aberration correction.
+    /// Returns the Cartesian state (or position only if compute_velocity=false) of the target frame as seen from the observer frame at the provided epoch, and optionally given the aberration correction.
     ///
     /// # SPICE Compatibility
     /// This function is the SPICE equivalent of spkezr: `spkezr(TARGET_ID, EPOCH_TDB_S, ORIENTATION_ID, ABERRATION, OBSERVER_ID)`
@@ -58,6 +58,7 @@ impl Almanac {
         target_id: NaifId,
         mut observer_frame: Frame,
         epoch: Epoch,
+        compute_velocity: bool,
         ab_corr: Option<Aberration>,
     ) -> Result<CartesianState, EphemerisError> {
         if observer_frame.ephem_origin_id_match(target_id) {
@@ -85,7 +86,7 @@ impl Almanac {
                     // Observer is the common ancestor, so state is zero.
                     (Vector3::zeros(), Vector3::zeros(), observer_frame)
                 } else {
-                    self.translation_parts_to_parent(observer_id, epoch_et_s)?
+                    self.translation_parts_to_parent(observer_id, epoch_et_s, compute_velocity)?
                 };
 
                 // The `bwrd` variables store the state of the target frame relative to the common ancestor.
@@ -97,15 +98,19 @@ impl Almanac {
                         observer_frame.with_ephem(target_id),
                     )
                 } else {
-                    self.translation_parts_to_parent(target_id, epoch_et_s)?
+                    self.translation_parts_to_parent(target_id, epoch_et_s, compute_velocity)?
                 };
 
                 // Traverse the ephemeris tree from both the observer and target up to the common ancestor.
                 for _ in 0..node_count {
                     if !frame_fwrd.ephem_origin_id_match(common_node) {
                         // Accumulate the state from the current forward frame to its parent.
-                        let (cur_pos_fwrd, cur_vel_fwrd, cur_frame_fwrd) =
-                            self.translation_parts_to_parent(frame_fwrd.ephemeris_id, epoch_et_s)?;
+                        let (cur_pos_fwrd, cur_vel_fwrd, cur_frame_fwrd) = self
+                            .translation_parts_to_parent(
+                                frame_fwrd.ephemeris_id,
+                                epoch_et_s,
+                                compute_velocity,
+                            )?;
 
                         // Frame check on the translation in case one of the loaded SPK files has a different orientation
                         if cur_frame_fwrd.orientation_id != frame_fwrd.orientation_id {
@@ -135,8 +140,12 @@ impl Almanac {
 
                     if !frame_bwrd.ephem_origin_id_match(common_node) {
                         // Accumulate the state from the current backward frame to its parent.
-                        let (cur_pos_bwrd, cur_vel_bwrd, cur_frame_bwrd) =
-                            self.translation_parts_to_parent(frame_bwrd.ephemeris_id, epoch_et_s)?;
+                        let (cur_pos_bwrd, cur_vel_bwrd, cur_frame_bwrd) = self
+                            .translation_parts_to_parent(
+                                frame_bwrd.ephemeris_id,
+                                epoch_et_s,
+                                compute_velocity,
+                            )?;
 
                         // Frame check on the translation in case one of the loaded SPK files has a different orientation
                         if cur_frame_bwrd.orientation_id != frame_bwrd.orientation_id {
@@ -183,12 +192,13 @@ impl Almanac {
                 // Aberration correction case. This is a rewrite of NAIF SPICE's `spkapo`.
 
                 // Find the geometric position of the observer body with respect to the solar system barycenter (SSB).
-                let obs_ssb = self.translate(observer_id, SSB_ICRS, epoch, None)?;
+                let obs_ssb =
+                    self.translate(observer_id, SSB_ICRS, epoch, compute_velocity, None)?;
                 let obs_ssb_pos_km = obs_ssb.radius_km;
                 let obs_ssb_vel_km_s = obs_ssb.velocity_km_s;
 
                 // Find the geometric position of the target body with respect to the SSB at the same epoch.
-                let tgt_ssb = self.translate(target_id, SSB_ICRS, epoch, None)?;
+                let tgt_ssb = self.translate(target_id, SSB_ICRS, epoch, compute_velocity, None)?;
                 let tgt_ssb_pos_km = tgt_ssb.radius_km;
                 let tgt_ssb_vel_km_s = tgt_ssb.velocity_km_s;
 
@@ -209,7 +219,7 @@ impl Almanac {
                     let epoch_lt = epoch + lt_sign * one_way_lt_s * TimeUnit::Second;
                     // Find the position of the target at the corrected epoch.
                     let tgt_ssb = self
-                        .translate(target_id, SSB_ICRS, epoch_lt, None)
+                        .translate(target_id, SSB_ICRS, epoch_lt, compute_velocity, None)
                         .map_err(|e| EphemerisError::LightTimeCorrection {
                             epoch,
                             epoch_lt,
@@ -268,6 +278,7 @@ impl Almanac {
             state.frame.ephemeris_id,
             observer_frame,
             state.epoch,
+            true,
             ab_corr,
         )?;
 

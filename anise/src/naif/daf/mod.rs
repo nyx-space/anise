@@ -94,19 +94,13 @@ pub trait NAIFDataSet<'a>: Sized + Display + PartialEq {
 
     fn nth_record(&self, n: usize) -> Result<Self::RecordKind, DecodingError>;
 
-    /// Evaluates the full state at the provided epoch in ET seconds
+    /// Evaluates the full state if compute_derivative is true (else, skips velocity/DCM dt) at the provided epoch in ET seconds
     fn evaluate<S: NAIFSummaryRecord>(
         &self,
         epoch_et_s: f64,
         summary: &S,
+        compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError>;
-
-    // /// Evaluates the full state at the provided epoch in ET seconds
-    // fn evaluate<S: NAIFSummaryRecord>(
-    //     &self,
-    //     epoch_et_s: f64,
-    //     summary: &S,
-    // ) -> Result<(Vector3, Vector3), InterpolationError>;
 
     /// Checks the integrity of this data set, returns an error if the data has issues.
     fn check_integrity(&self) -> Result<(), IntegrityError>;
