@@ -161,8 +161,9 @@ pub fn convert_tpc<P: AsRef<Path> + fmt::Debug>(
 }
 
 /// SPICE allows the quadratic term of POLE_RA, POLE_DEC and PM to be omitted, in which case it is
-/// zero (e.g. BODY616 in pck00011.tpc). Pad the polynomial to its three terms before the
-/// nutation/precession coefficients are appended, so they are not read as polynomial terms.
+/// zero (e.g. BODY616 in pck00011.tpc). The nutation/precession coefficients are appended to the
+/// polynomial before it is handed to `PhaseAngle::maybe_new`, which can no longer tell where the
+/// polynomial ends, so pad the polynomial to its three terms first.
 fn pad_quadratic_term(coeffs: &mut Vec<f64>) {
     if !coeffs.is_empty() && coeffs.len() < 3 {
         coeffs.resize(3, 0.0);
