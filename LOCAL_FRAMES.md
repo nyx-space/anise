@@ -43,8 +43,10 @@ orbit-only LocalFrame interface; the existing SEZ methods remain separate.
 
 `LocalFrame::from_str` accepts the explicit names and the legacy short aliases.
 `Display` emits an explicit SANA token (the legacy RCN alias remains RCN).
-OEM covariance and OPM covariance/maneuver I/O share this mapping and preserve
-explicit inertial/rotating selections. Existing RIC/VNC/RCN/TNW enum variants
+OEM covariance and OPM covariance/maneuver I/O preserve the existing RTN and
+TNW output tokens for those rotating frames; newly supported frames use explicit
+SANA tokens. RCN is written as RTN, preserving the existing OPM alias behavior
+and its equivalent axes. Explicit inertial/rotating selections remain distinct. Existing RIC/VNC/RCN/TNW enum variants
 remain available, as do their old Serde spellings. The new inertial variants
 are RICInertial, VNCInertial, TNWInertial, NTWInertial and LVLHInertial.
 

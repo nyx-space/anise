@@ -857,7 +857,7 @@ impl Ephemeris {
                         if covar.local_frame == LocalFrame::Inertial {
                             ref_frame.to_string()
                         } else {
-                            covar.local_frame.to_string()
+                            covar.local_frame.ccsds_token()
                         }
                     )
                     .map_err(err_hdlr)?;

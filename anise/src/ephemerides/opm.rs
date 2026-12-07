@@ -194,7 +194,7 @@ impl Opm {
             let cov_frame = if cov.local_frame == LocalFrame::Inertial {
                 "EME2000".to_string()
             } else {
-                cov.local_frame.to_string()
+                cov.local_frame.ccsds_token()
             };
             writeln!(writer, "\nCOMMENT Covariance").map_err(err_hdlr)?;
             writeln!(writer, "COV_REF_FRAME = {cov_frame}").map_err(err_hdlr)?;
@@ -208,7 +208,7 @@ impl Opm {
             let ref_frame = if man.ref_frame == LocalFrame::Inertial {
                 "EME2000".to_string()
             } else {
-                man.ref_frame.to_string()
+                man.ref_frame.ccsds_token()
             };
             writeln!(writer, "\nCOMMENT Maneuver").map_err(err_hdlr)?;
             writeln!(

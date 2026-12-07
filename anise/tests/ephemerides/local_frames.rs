@@ -165,6 +165,35 @@ fn singular_frames_return_errors() {
     }
 }
 
+// The old CCSDS writer emitted RTN/TNW; an old reader must still understand
+// those frames. RCN was an alias of RIC in the OPM writer and in the DCM API.
+fn expected_ccsds_token(frame: LocalFrame) -> Option<&'static str> {
+    use LocalFrame::*;
+    match frame {
+        RIC | RCN => Some("RTN"),
+        TNW => Some("TNW"),
+        RICInertial => Some("RSW_INERTIAL"),
+        TNWInertial => Some("TNW_INERTIAL"),
+        VNC => Some("VNC_ROTATING"),
+        VNCInertial => Some("VNC_INERTIAL"),
+        NTW => Some("NTW_ROTATING"),
+        NTWInertial => Some("NTW_INERTIAL"),
+        LVLH => Some("LVLH_ROTATING"),
+        LVLHInertial => Some("LVLH_INERTIAL"),
+        EQW => Some("EQW_INERTIAL"),
+        PQW => Some("PQW_INERTIAL"),
+        _ => None,
+    }
+}
+
+fn expected_read_frame(frame: LocalFrame) -> LocalFrame {
+    if frame == LocalFrame::RCN {
+        LocalFrame::RIC
+    } else {
+        frame
+    }
+}
+
 #[test]
 fn oem_covariance_frame_roundtrip_preserves_semantics() {
     let state = orbit(0.3, 42.0);
@@ -204,6 +233,11 @@ fn oem_covariance_frame_roundtrip_preserves_semantics() {
         let path =
             std::env::temp_dir().join(format!("anise-sana-{}-{idx}.oem", std::process::id()));
         ephemeris.write_ccsds_oem(&path, None, None).unwrap();
+        if let Some(token) = expected_ccsds_token(frame) {
+            let output = std::fs::read_to_string(&path).unwrap();
+            let expected = format!("COV_REF_FRAME = {token}");
+            assert!(output.lines().any(|line| line == expected), "{frame}");
+        }
         let loaded = Ephemeris::from_ccsds_oem_file(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         let covariance = loaded.segments[0]
@@ -213,7 +247,14 @@ fn oem_covariance_frame_roundtrip_preserves_semantics() {
             .unwrap()
             .covar
             .unwrap();
-        assert_eq!(covariance.local_frame, frame);
+        assert_eq!(covariance.local_frame, expected_read_frame(frame));
+        assert_eq!(
+            state
+                .dcm_to_inertial(covariance.local_frame)
+                .unwrap()
+                .state_dcm(),
+            state.dcm_to_inertial(frame).unwrap().state_dcm()
+        );
         assert_eq!(covariance.matrix, Matrix6::identity());
     }
 }
@@ -240,9 +281,19 @@ fn opm_covariance_and_maneuver_roundtrip_preserves_frame_selection() {
         let path =
             std::env::temp_dir().join(format!("anise-sana-{}-{idx}.opm", std::process::id()));
         opm.write_ccsds_opm(&path, None, None).unwrap();
+        if let Some(token) = expected_ccsds_token(frame) {
+            let output = std::fs::read_to_string(&path).unwrap();
+            for key in ["COV_REF_FRAME", "MAN_REF_FRAME"] {
+                let expected = format!("{key} = {token}");
+                assert!(output.lines().any(|line| line == expected), "{frame}");
+            }
+        }
         let loaded = Opm::from_ccsds_opm_file(&path).unwrap();
         std::fs::remove_file(path).unwrap();
-        assert_eq!(loaded.covariance.unwrap().local_frame, frame);
-        assert_eq!(loaded.maneuvers[0].ref_frame, frame);
+        assert_eq!(
+            loaded.covariance.unwrap().local_frame,
+            expected_read_frame(frame)
+        );
+        assert_eq!(loaded.maneuvers[0].ref_frame, expected_read_frame(frame));
     }
 }

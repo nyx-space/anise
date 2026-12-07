@@ -63,6 +63,15 @@ pub enum LocalFrame {
 }
 
 impl LocalFrame {
+    /// Use legacy CCSDS tokens for existing equivalent rotating frames.
+    pub(crate) fn ccsds_token(self) -> String {
+        match self {
+            Self::RIC | Self::RCN => "RTN".to_string(),
+            Self::TNW => "TNW".to_string(),
+            _ => self.to_string(),
+        }
+    }
+
     /// Whether a state transformation must include the rotating-axis transport term.
     pub fn is_rotating(self) -> bool {
         matches!(
