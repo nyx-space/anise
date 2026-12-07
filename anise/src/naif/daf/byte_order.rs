@@ -150,21 +150,21 @@ pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, D
         Endian::Big => b"BIG-IEEE",
     });
     for (start, count) in summaries {
-        for word in output[start..start + 24].chunks_exact_mut(8) {
+        for word in output[start..start + 24].as_chunks_mut::<8>().0 {
             word.reverse();
         }
         for index in 0..count {
             let descriptor = start + 24 + index * summary_size;
-            for word in output[descriptor..descriptor + 16].chunks_exact_mut(8) {
+            for word in output[descriptor..descriptor + 16].as_chunks_mut::<8>().0 {
                 word.reverse();
             }
-            for word in output[descriptor + 16..descriptor + 16 + ni * 4].chunks_exact_mut(4) {
+            for word in output[descriptor + 16..descriptor + 16 + ni * 4].as_chunks_mut::<4>().0 {
                 word.reverse();
             }
         }
     }
     for (start, end) in arrays {
-        for word in output[start..end].chunks_exact_mut(8) {
+        for word in output[start..end].as_chunks_mut::<8>().0 {
             word.reverse();
         }
     }
