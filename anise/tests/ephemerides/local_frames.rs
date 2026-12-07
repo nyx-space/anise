@@ -1,3 +1,13 @@
+/*
+ * ANISE Toolkit
+ * Copyright (C) 2021-onward Christopher Rabotin <christopher.rabotin@gmail.com> et al. (cf. AUTHORS.md)
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ *
+ * Documentation: https://nyxspace.com/
+ */
+
 use anise::ephemerides::ephemeris::{
     Covariance, Ephemeris, EphemerisRecord, EphemerisSegment, LocalFrame,
 };
@@ -48,7 +58,7 @@ fn names_defaults_and_unknowns() {
     for frame in frames() {
         assert_eq!(frame.to_string().parse::<LocalFrame>().unwrap(), frame);
         assert_eq!(
-            serde_json::from_str::<LocalFrame>(&serde_json::to_string(&frame).unwrap()).unwrap(),
+            serde_yml::from_str::<LocalFrame>(&serde_yml::to_string(&frame).unwrap()).unwrap(),
             frame
         );
     }
