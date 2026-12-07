@@ -34,8 +34,10 @@ impl Encode for Semver {
 }
 
 impl<'a> Decode<'a> for Semver {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
-        let data: OctetStringRef = decoder.decode()?;
+        let data: &OctetStringRef = decoder.decode()?;
         if data.len() != Length::new(3) {
             return Err(Error::new(
                 ErrorKind::Incomplete {

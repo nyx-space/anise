@@ -106,6 +106,8 @@ impl Encode for DragData {
 }
 
 impl<'a> Decode<'a> for DragData {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             area_m2: decoder.decode()?,

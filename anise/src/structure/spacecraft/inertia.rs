@@ -140,6 +140,8 @@ impl Encode for Inertia {
 }
 
 impl<'a> Decode<'a> for Inertia {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             orientation_id: decoder.decode()?,

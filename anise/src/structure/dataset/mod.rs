@@ -41,7 +41,7 @@ pub use datatype::DataSetType;
 pub use error::DataSetError;
 
 /// The kind of data that can be encoded in a dataset
-pub trait DataSetT: Clone + Default + Encode + for<'a> Decode<'a> {
+pub trait DataSetT: Clone + Default + Encode + for<'a> Decode<'a, Error = der::Error> {
     const NAME: &'static str;
 }
 
@@ -467,6 +467,8 @@ impl<T: DataSetT> Encode for DataSet<T> {
 }
 
 impl<'a, T: DataSetT> Decode<'a> for DataSet<T> {
+    type Error = der::Error;
+
     fn decode<D: Reader<'a>>(decoder: &mut D) -> der::Result<Self> {
         // The fields are decoded in the same order they were encoded.
         let metadata = decoder.decode()?;
@@ -496,8 +498,10 @@ impl<'a, T: DataSetT> Decode<'a> for DataSet<T> {
             let next_len = *bytes_meta.get(meta_idx + 1).ok_or_else(|| {
                 der::Error::new(
                     der::ErrorKind::Incomplete {
-                        expected_len: der::Length::new((meta_idx + 2) as u16),
-                        actual_len: der::Length::new(bytes_meta.len() as u16),
+                        expected_len: der::Length::try_from(meta_idx + 2)
+                            .unwrap_or(der::Length::MAX),
+                        actual_len: der::Length::try_from(bytes_meta.len())
+                            .unwrap_or(der::Length::MAX),
                     },
                     der::Length::ZERO,
                 )

@@ -170,7 +170,7 @@ impl LookUpTable {
 
     /// Builds the DER encoding of this look up table.
     #[allow(clippy::type_complexity)]
-    fn der_encoding(&self) -> der::Result<(Vec<i32>, Vec<u32>, Vec<OctetStringRef<'_>>, Vec<u32>)> {
+    fn der_encoding(&self) -> der::Result<(Vec<i32>, Vec<u32>, Vec<&OctetStringRef>, Vec<u32>)> {
         // Build the list of entries
         let mut id_entries = Vec::<u32>::with_capacity(self.by_id.len());
         let mut name_entries = Vec::<u32>::with_capacity(self.by_name.len());
@@ -182,7 +182,7 @@ impl LookUpTable {
             id_entries.push(*index);
         }
         // Build the list of names
-        let mut names = Vec::<OctetStringRef>::with_capacity(self.by_name.len());
+        let mut names = Vec::<&OctetStringRef>::with_capacity(self.by_name.len());
         for (name, index) in &self.by_name {
             names.push(OctetStringRef::new(name.as_bytes())?);
 
@@ -212,12 +212,14 @@ impl Encode for LookUpTable {
 }
 
 impl<'a> Decode<'a> for LookUpTable {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         // Decode as sequences and use that to build the look up table.
         let mut lut = Self::default();
         let ids: Vec<i32> = decoder.decode()?;
         let id_entries: Vec<u32> = decoder.decode()?;
-        let names: Vec<OctetStringRef> = decoder.decode()?;
+        let names: Vec<&OctetStringRef> = decoder.decode()?;
         let name_entries: Vec<u32> = decoder.decode()?;
 
         for (id, index) in ids.iter().zip(id_entries.iter()) {

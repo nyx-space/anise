@@ -154,6 +154,8 @@ impl Encode for SpacecraftData {
 }
 
 impl<'a> Decode<'a> for SpacecraftData {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let data_flags: u8 = decoder.decode()?;
 
