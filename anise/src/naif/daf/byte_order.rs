@@ -158,7 +158,10 @@ pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, D
             for word in output[descriptor..descriptor + 16].as_chunks_mut::<8>().0 {
                 word.reverse();
             }
-            for word in output[descriptor + 16..descriptor + 16 + ni * 4].as_chunks_mut::<4>().0 {
+            for word in output[descriptor + 16..descriptor + 16 + ni * 4]
+                .as_chunks_mut::<4>()
+                .0
+            {
                 word.reverse();
             }
         }
