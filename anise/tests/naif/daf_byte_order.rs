@@ -113,8 +113,23 @@ fn direct_read_and_checksum_scrub_work_for_both_orders() {
         for multiple in [false, true] {
             let source = fixture(big, false, multiple);
             let checksum = crc32fast::hash(&source);
-            let spk = SPK::check_then_parse(source.clone().into(), checksum).unwrap();
+            let bytes = bytes::Bytes::from(source.clone());
+            let input_ptr = bytes.as_ptr();
+            let spk = SPK::check_then_parse(bytes, checksum).unwrap();
             spk.scrub().unwrap();
+            let native_big = cfg!(target_endian = "big");
+            assert_eq!(
+                spk.bytes.as_ref(),
+                fixture(native_big, false, multiple).as_slice()
+            );
+            if big == native_big {
+                assert_eq!(
+                    spk.bytes.as_ptr(),
+                    input_ptr,
+                    "native input must stay zero-copy"
+                );
+                assert_eq!(spk.crc32(), checksum);
+            }
             assert!(SPK::check_then_parse(source.into(), checksum.wrapping_add(1)).is_err());
             let summary = spk.data_summaries(None).unwrap()[0];
             let data = spk.nth_data::<Type2ChebyshevSet>(None, 0).unwrap();

@@ -616,6 +616,14 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
 }
 
 impl<R: NAIFSummaryRecord> DAF<R> {
+    fn requires_byte_order_normalization(bytes: &[u8]) -> bool {
+        match bytes.get(88..96) {
+            Some(b"BIG-IEEE") => crate::naif::Endian::u64_native() != crate::naif::Endian::Big,
+            Some(b"LTL-IEEE") => crate::naif::Endian::u64_native() != crate::naif::Endian::Little,
+            _ => false,
+        }
+    }
+
     /// Parse the provided bytes as a SPICE Double Array File.
     ///
     /// # DAF File Structure
@@ -632,12 +640,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
         // Preserve native files (including their existing validation/error path).
         // Normalize a foreign IEEE file once, then reuse borrowed native summaries
         // and f64 slices throughout the existing numerical readers.
-        let foreign = match bytes.get(88..96) {
-            Some(b"BIG-IEEE") => crate::naif::Endian::u64_native() != crate::naif::Endian::Big,
-            Some(b"LTL-IEEE") => crate::naif::Endian::u64_native() != crate::naif::Endian::Little,
-            _ => false,
-        };
-        let bytes = if foreign {
+        let bytes = if Self::requires_byte_order_normalization(&bytes) {
             Bytes::from(super::convert_daf_endianness(
                 &bytes,
                 crate::naif::Endian::u64_native(),
@@ -725,10 +728,11 @@ impl<R: NAIFSummaryRecord> DAF<R> {
             });
         }
 
+        let normalized = Self::requires_byte_order_normalization(&bytes);
         let mut me = Self::parse(bytes)?;
-        // expected was checked against the input file. Scrubbing applies to the
-        // in-memory representation, which may have been normalized to native order.
-        me.set_crc32();
+        // The input checksum remains valid when no bytes were changed.
+        // Only foreign-endian input needs a second checksum for scrub().
+        me.crc32 = Some(if normalized { me.crc32() } else { computed });
         Ok(me)
     }
 

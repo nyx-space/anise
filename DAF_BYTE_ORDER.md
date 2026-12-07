@@ -26,7 +26,8 @@ binary formats are outside this interface. Container validation does not
 establish that every segment's numerical contents are physically meaningful.
 
 `check_then_parse` verifies the caller's checksum against the original input
-bytes before any conversion. Subsequent `scrub()` checks the normalized
+bytes before any conversion. Native inputs reuse this checksum and their original
+buffer; only foreign inputs require a second checksum. Subsequent `scrub()` checks the normalized
 in-memory representation. Use `convert_daf_endianness` on the original bytes
 when byte-for-byte file round trips are required.
 
