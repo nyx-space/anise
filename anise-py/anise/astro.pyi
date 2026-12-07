@@ -1498,6 +1498,9 @@ class Orbit:
         If the pre or post states cannot be computed, then the time derivative of the DCM will _not_ be set.
         Further note that most astrodynamics tools do *not* account for the time derivative in the RIC frame."""
 
+    def dcm3x3_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
+        """Return the instantaneous local axes without the transport term."""
+
     def dcm_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
         """Returns the DCM to rotate this orbit from the provided local frame to the inertial frame."""
 
