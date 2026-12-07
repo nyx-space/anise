@@ -191,15 +191,10 @@ impl Opm {
 
         // Covariance
         if let Some(cov) = &self.covariance {
-            let cov_frame = match cov.local_frame {
-                LocalFrame::Inertial => "EME2000",
-                LocalFrame::RIC | LocalFrame::RCN => "RTN",
-                LocalFrame::TNW => "TNW",
-                LocalFrame::VNC => {
-                    return Err(EphemerisError::OPMWritingError {
-                        details: "VNC frame is not supported for OPM covariance export".to_string(),
-                    });
-                }
+            let cov_frame = if cov.local_frame == LocalFrame::Inertial {
+                "EME2000".to_string()
+            } else {
+                cov.local_frame.to_string()
             };
             writeln!(writer, "\nCOMMENT Covariance").map_err(err_hdlr)?;
             writeln!(writer, "COV_REF_FRAME = {cov_frame}").map_err(err_hdlr)?;
@@ -210,15 +205,10 @@ impl Opm {
 
         // Maneuvers
         for man in &self.maneuvers {
-            let ref_frame = match man.ref_frame {
-                LocalFrame::Inertial => "EME2000",
-                LocalFrame::RIC | LocalFrame::RCN => "RTN",
-                LocalFrame::TNW => "TNW",
-                LocalFrame::VNC => {
-                    return Err(EphemerisError::OPMWritingError {
-                        details: "VNC frame is not supported for OPM maneuver export".to_string(),
-                    });
-                }
+            let ref_frame = if man.ref_frame == LocalFrame::Inertial {
+                "EME2000".to_string()
+            } else {
+                man.ref_frame.to_string()
             };
             writeln!(writer, "\nCOMMENT Maneuver").map_err(err_hdlr)?;
             writeln!(
@@ -510,15 +500,12 @@ fn cov_index(key: &str) -> Option<(usize, usize)> {
 /// Maps a CCSDS reference-frame token (covariance or maneuver) to an ANISE [LocalFrame], erroring
 /// on an unsupported token as the OEM parser does.
 fn local_frame_from_token(token: &str, lno: usize) -> Result<LocalFrame, EphemerisError> {
-    match token {
-        "EME2000" | "ICRF" | "J2000" => Ok(LocalFrame::Inertial),
-        "RSW" | "RTN" => Ok(LocalFrame::RIC),
-        "TNW" => Ok(LocalFrame::TNW),
-        _ => Err(EphemerisError::OPMParsingError {
-            lno,
-            details: format!("unsupported reference frame `{token}`"),
-        }),
+    if token == "J2000" {
+        return Ok(LocalFrame::Inertial);
     }
+    token
+        .parse()
+        .map_err(|details| EphemerisError::OPMParsingError { lno, details })
 }
 
 /// Accumulates the fields of a single maneuver block, started by its mandatory ignition epoch.

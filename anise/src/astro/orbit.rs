@@ -646,16 +646,99 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
-        match local_frame {
-            LocalFrame::Inertial => Ok(DCM::identity(
-                self.frame.orientation_id,
-                self.frame.orientation_id,
-            )),
-            LocalFrame::RIC => self.dcm_from_ric_to_inertial(),
-            LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
-            LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
-            LocalFrame::TNW => self.dcm_from_tnw_to_inertial(),
+        let mut dcm = self.dcm3x3_to_inertial(local_frame)?;
+        if local_frame.is_rotating() {
+            dcm.rot_mat_dt = match (
+                self.at_epoch(self.epoch - Unit::Millisecond * 1),
+                self.at_epoch(self.epoch + Unit::Millisecond * 1),
+            ) {
+                (Ok(pre), Ok(post)) => Some(
+                    500.0
+                        * (post.dcm3x3_to_inertial(local_frame)?.rot_mat
+                            - pre.dcm3x3_to_inertial(local_frame)?.rot_mat),
+                ),
+                _ => None,
+            };
         }
+        Ok(dcm)
+    }
+
+    /// Local axes expressed as columns in this state's inertial frame.
+    /// Quasi-inertial transformations use these axes without a transport term.
+    /// Input states must be expressed in an inertial frame.
+    ///
+    /// Definitions: <https://sanaregistry.org/r/orbit_relative_reference_frames/>.
+    /// LVLH follows SANA (Z nadir, Y opposite angular momentum), rather than
+    /// spacecraft-specific variants. EQW is undefined for equatorial orbits;
+    /// PQW is undefined for circular orbits. Degenerate axes return an error.
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
+        match local_frame {
+            LocalFrame::Inertial => {
+                return Ok(DCM::identity(
+                    self.frame.orientation_id,
+                    self.frame.orientation_id,
+                ));
+            }
+            LocalFrame::RIC | LocalFrame::RCN | LocalFrame::RICInertial => {
+                return self.dcm3x3_from_ric_to_inertial();
+            }
+            LocalFrame::VNC | LocalFrame::VNCInertial => return self.dcm3x3_from_vnc_to_inertial(),
+            LocalFrame::TNW | LocalFrame::TNWInertial => return self.dcm3x3_from_tnw_to_inertial(),
+            _ => {}
+        }
+        let unit = |axis: Vector3, action: &'static str| -> PhysicsResult<Vector3> {
+            let norm = axis.norm();
+            if !norm.is_finite() || norm <= f64::EPSILON {
+                return Err(PhysicsError::AppliedMath {
+                    source: MathError::DomainError {
+                        value: norm,
+                        msg: action,
+                    },
+                });
+            }
+            Ok(axis / norm)
+        };
+        let w = unit(
+            self.hvec()?,
+            "local frame requires nonzero angular momentum",
+        )?;
+        let axes = match local_frame {
+            LocalFrame::NTW | LocalFrame::NTWInertial => {
+                let t = unit(self.velocity_km_s, "NTW requires nonzero velocity")?;
+                [t.cross(&w), t, w]
+            }
+            LocalFrame::LVLH | LocalFrame::LVLHInertial => {
+                let z = -unit(self.radius_km, "LVLH requires nonzero radius")?;
+                let y = -w;
+                [y.cross(&z), y, z]
+            }
+            LocalFrame::EQW => {
+                let e = unit(
+                    Vector3::z().cross(&w),
+                    "EQW is undefined for equatorial orbits",
+                )?;
+                [e, w.cross(&e), w]
+            }
+            LocalFrame::PQW => {
+                let eccentricity = self.evec()?;
+                if eccentricity.norm() < ECC_EPSILON {
+                    return Err(PhysicsError::Circular {
+                        action: "define PQW periapsis",
+                        limit: ECC_EPSILON,
+                    });
+                }
+                let p = unit(eccentricity, "PQW requires a defined periapsis")?;
+                [p, w.cross(&p), w]
+            }
+            _ => unreachable!("existing local frames returned above"),
+        };
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&axes),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Creates a new Orbit around the provided Celestial or Geoid frame from the Keplerian orbital elements.

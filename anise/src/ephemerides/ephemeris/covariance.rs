@@ -20,12 +20,118 @@ use pyo3::prelude::*;
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 #[cfg_attr(feature = "metaload", derive(serde_dhall::StaticType))]
+/// Orbit-relative frames. Bare local names select rotating frames, except EQW/PQW,
+/// whose SANA definitions are quasi-inertial. See `LocalFrame::from_str` for aliases.
+#[non_exhaustive]
 pub enum LocalFrame {
     Inertial,
+    #[serde(
+        alias = "RSW",
+        alias = "RTN",
+        alias = "RSW_ROTATING",
+        alias = "RIC_ROTATING",
+        alias = "RTN_ROTATING"
+    )]
     RIC,
+    #[serde(alias = "VNC_ROTATING")]
     VNC,
     RCN,
+    #[serde(alias = "TNW_ROTATING")]
     TNW,
+    #[serde(rename = "NTW_ROTATING", alias = "NTW")]
+    NTW,
+    #[serde(rename = "LVLH_ROTATING", alias = "LVLH")]
+    LVLH,
+    #[serde(rename = "EQW_INERTIAL", alias = "EQW")]
+    EQW,
+    #[serde(rename = "PQW_INERTIAL", alias = "PQW")]
+    PQW,
+    #[serde(
+        rename = "RSW_INERTIAL",
+        alias = "RIC_INERTIAL",
+        alias = "RTN_INERTIAL"
+    )]
+    RICInertial,
+    #[serde(rename = "VNC_INERTIAL")]
+    VNCInertial,
+    #[serde(rename = "TNW_INERTIAL")]
+    TNWInertial,
+    #[serde(rename = "NTW_INERTIAL")]
+    NTWInertial,
+    #[serde(rename = "LVLH_INERTIAL")]
+    LVLHInertial,
+}
+
+impl LocalFrame {
+    /// Whether a state transformation must include the rotating-axis transport term.
+    pub fn is_rotating(self) -> bool {
+        matches!(
+            self,
+            Self::RIC | Self::RCN | Self::VNC | Self::TNW | Self::NTW | Self::LVLH
+        )
+    }
+}
+
+impl fmt::Display for LocalFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Inertial => "INERTIAL",
+            Self::RIC => "RSW_ROTATING",
+            Self::RCN => "RCN",
+            Self::VNC => "VNC_ROTATING",
+            Self::TNW => "TNW_ROTATING",
+            Self::NTW => "NTW_ROTATING",
+            Self::LVLH => "LVLH_ROTATING",
+            Self::EQW => "EQW_INERTIAL",
+            Self::PQW => "PQW_INERTIAL",
+            Self::RICInertial => "RSW_INERTIAL",
+            Self::VNCInertial => "VNC_INERTIAL",
+            Self::TNWInertial => "TNW_INERTIAL",
+            Self::NTWInertial => "NTW_INERTIAL",
+            Self::LVLHInertial => "LVLH_INERTIAL",
+        })
+    }
+}
+
+impl core::str::FromStr for LocalFrame {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_uppercase().as_str() {
+            "INERTIAL" | "ICRF" | "ICRS" | "EME2000" | "J2000" => Ok(Self::Inertial),
+            "RIC" | "RSW" | "RTN" | "RIC_ROTATING" | "RSW_ROTATING" | "RTN_ROTATING" => {
+                Ok(Self::RIC)
+            }
+            "RCN" => Ok(Self::RCN),
+            "VNC" | "VNC_ROTATING" => Ok(Self::VNC),
+            "TNW" | "TNW_ROTATING" => Ok(Self::TNW),
+            "NTW" | "NTW_ROTATING" => Ok(Self::NTW),
+            "LVLH" | "LVLH_ROTATING" => Ok(Self::LVLH),
+            "EQW" | "EQW_INERTIAL" => Ok(Self::EQW),
+            "PQW" | "PQW_INERTIAL" => Ok(Self::PQW),
+            "RIC_INERTIAL" | "RSW_INERTIAL" | "RTN_INERTIAL" => Ok(Self::RICInertial),
+            "VNC_INERTIAL" => Ok(Self::VNCInertial),
+            "TNW_INERTIAL" => Ok(Self::TNWInertial),
+            "NTW_INERTIAL" => Ok(Self::NTWInertial),
+            "LVLH_INERTIAL" => Ok(Self::LVLHInertial),
+            _ => Err(format!("unsupported local frame `{value}`")),
+        }
+    }
+}
+
+#[cfg(feature = "python")]
+#[pymethods]
+impl LocalFrame {
+    #[staticmethod]
+    fn from_name(value: &str) -> PyResult<Self> {
+        value
+            .parse()
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
