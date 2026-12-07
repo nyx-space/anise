@@ -316,3 +316,6 @@ fn test_multisummary_daf_gh420() {
         .into();
     println!("{q}");
 }
+
+#[path = "naif/daf_byte_order.rs"]
+mod daf_byte_order;
