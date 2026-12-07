@@ -629,6 +629,22 @@ impl<R: NAIFSummaryRecord> DAF<R> {
     /// 2.  The CRC32 checksum of the bytes is computed.
     /// 3.  The `file_record` and `name_record` are parsed to ensure the file is a valid DAF.
     pub fn parse(bytes: Bytes) -> Result<Self, DAFError> {
+        // Preserve native files (including their existing validation/error path).
+        // Normalize a foreign IEEE file once, then reuse borrowed native summaries
+        // and f64 slices throughout the existing numerical readers.
+        let foreign = match bytes.get(88..96) {
+            Some(b"BIG-IEEE") => crate::naif::Endian::u64_native() != crate::naif::Endian::Big,
+            Some(b"LTL-IEEE") => crate::naif::Endian::u64_native() != crate::naif::Endian::Little,
+            _ => false,
+        };
+        let bytes = if foreign {
+            Bytes::from(super::convert_daf_endianness(
+                &bytes,
+                crate::naif::Endian::u64_native(),
+            )?)
+        } else {
+            bytes
+        };
         // Check that the file record and name record can be parsed successfully.
         // This validates that the file is a DAF and that the endianness is correct.
         let file_record = file_record::<R>(&bytes[..])?;
@@ -710,7 +726,9 @@ impl<R: NAIFSummaryRecord> DAF<R> {
         }
 
         let mut me = Self::parse(bytes)?;
-        me.crc32 = Some(computed);
+        // expected was checked against the input file. Scrubbing applies to the
+        // in-memory representation, which may have been normalized to native order.
+        me.set_crc32();
         Ok(me)
     }
 
@@ -892,22 +910,12 @@ mod daf_ut {
 
     #[test]
     fn load_big_endian() {
-        // Ensure this fails
-        assert_eq!(
-            SPK::load("../data/gmat-hermite-big-endian.bsp"),
-            Err(DAFError::FileRecord {
-                kind: "SPKSummaryRecord",
-                source: FileRecordError::WrongEndian
-            })
+        let daf = SPK::load("../data/gmat-hermite-big-endian.bsp").unwrap();
+        assert!(!daf.data_summaries(None).unwrap().is_empty());
+        assert!(
+            daf.data_from_name::<HermiteSetType13>("SPK_SEGMENT")
+                .is_ok()
         );
-
-        // Now ensure the error is correctly printed
-        if let Err(e) = BPC::load("../data/gmat-hermite-big-endian.bsp") {
-            assert_eq!(
-                format!("{e}"),
-                "DAF/BPCSummaryRecord: file record issue: endian of file does not match the endian order of the machine".to_string()
-            );
-        }
     }
 
     #[test]

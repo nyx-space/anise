@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use hifitime::Epoch;
 
 #[derive(Parser, Debug)]
@@ -12,6 +12,14 @@ pub struct CliArgs {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Subcommand)]
 pub enum Actions {
+    /// Convert a DAF/SPK or binary PCK to the selected IEEE byte order.
+    ConvertDaf {
+        input: PathBuf,
+        /// A new output file (existing files are never overwritten).
+        output: PathBuf,
+        #[arg(value_enum)]
+        endianness: ByteOrder,
+    },
     /// Checks the integrity of the file
     Check {
         /// Path to ANISE file
@@ -47,6 +55,12 @@ pub enum Actions {
     /// Remove the segment of the provided ID of the input NAIF DAF file.
     /// Limitation: this may not work correctly if there are several segments with the same ID.
     RmDAFById(RmById),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
+pub enum ByteOrder {
+    Little,
+    Big,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Args)]
