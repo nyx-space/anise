@@ -642,9 +642,7 @@ mod ut_analysis {
         // Now set the end epoch to what we had in version 0.8.0 for test consistency.
         end_epoch = Epoch::from_gregorian_str("2024-01-09T00:01:09.184137727 ET").unwrap();
 
-        let start_orbit = almanac
-            .transform(lro_frame, MOON_ICRS, start_epoch, None)
-            .unwrap();
+        let start_orbit = almanac.state_of(-85, MOON_ICRS, start_epoch, None).unwrap();
         let period = start_orbit.period().unwrap();
 
         // End setup

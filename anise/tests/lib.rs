@@ -21,13 +21,14 @@ mod orientations;
 /// Single query for timing purposes
 #[test]
 fn flamegraph() {
-    use anise::constants::frames::{MOON_ICRS, SUN_ICRS};
+    use anise::constants::celestial_objects::SUN;
+    use anise::constants::frames::MOON_ICRS;
     use anise::prelude::Almanac;
     use hifitime::{Epoch, TimeSeries, Unit};
     let almanac = Almanac::new("../data/de440s.bsp").unwrap();
     let epoch = Epoch::from_gregorian_utc_at_noon(2024, 2, 29);
     for epoch in TimeSeries::inclusive(epoch, epoch + Unit::Hour * 1, Unit::Second * 1) {
-        let orbit = almanac.transform(SUN_ICRS, MOON_ICRS, epoch, None).unwrap();
+        let orbit = almanac.state_of(SUN, MOON_ICRS, epoch, None).unwrap();
         println!("{orbit}")
     }
 }

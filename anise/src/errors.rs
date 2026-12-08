@@ -66,6 +66,8 @@ pub enum AlmanacError {
         file: Option<MetaFile>,
         source: MetaAlmanacError,
     },
+    #[cfg(feature = "python")]
+    PythonInternal { err: String },
 }
 
 pub type AlmanacResult<T> = Result<T, AlmanacError>;

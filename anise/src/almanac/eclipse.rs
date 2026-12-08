@@ -289,7 +289,7 @@ impl Almanac {
     /// :type ab_corr: Aberration, optional
     /// :rtype: Duration
     pub fn ltan(&self, orbit: Orbit, ab_corr: Option<Aberration>) -> AlmanacResult<Duration> {
-        let sun_state = self.transform(SUN_ICRS, orbit.frame, orbit.epoch, ab_corr)?;
+        let sun_state = self.state_of(SUN, orbit.frame, orbit.epoch, ab_corr)?;
         let ra_sun_deg = sun_state.right_ascension_deg();
         let raan_orbit_deg = orbit.raan_deg().map_err(|e| AlmanacError::GenericError {
             err: format!("{e}"),

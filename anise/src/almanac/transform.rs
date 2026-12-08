@@ -13,10 +13,7 @@ use snafu::ResultExt;
 
 use crate::{
     NaifId,
-    constants::{
-        frames::{EARTH_ICRS, SUN_ICRS},
-        orientations::ICRS,
-    },
+    constants::{celestial_objects::SUN, frames::EARTH_ICRS, orientations::ICRS},
     errors::{AlmanacError, AlmanacResult, EphemerisSnafu, OrientationSnafu, PhysicsError},
     math::{Vector3, cartesian::CartesianState, units::LengthUnit},
     orientations::OrientationPhysicsSnafu,
@@ -38,6 +35,7 @@ impl Almanac {
     ///
     /// # Note
     /// The units will be those of the underlying ephemeris data (typically km and km/s)
+    #[deprecated(since = "1.0.0", note = "use state_of instead")]
     pub fn transform(
         &self,
         target_frame: Frame,
@@ -45,30 +43,7 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        // Translate
-        let state = self
-            .translate(
-                target_frame.ephemeris_id,
-                observer_frame,
-                epoch,
-                true,
-                ab_corr,
-            )
-            .context(EphemerisSnafu {
-                action: "transform",
-            })?;
-        // Rotate
-        let dcm = self
-            .rotate(target_frame, observer_frame, epoch)
-            .context(OrientationSnafu {
-                action: "transform",
-            })?;
-
-        (dcm * state)
-            .context(OrientationPhysicsSnafu {})
-            .context(OrientationSnafu {
-                action: "transform",
-            })
+        self.state_of(target_frame.ephemeris_id, observer_frame, epoch, ab_corr)
     }
 
     /// Returns the provided state as seen from the observer frame, given the aberration.
@@ -108,12 +83,23 @@ impl Almanac {
     /// The units will be those of the underlying ephemeris data (typically km and km/s)
     pub fn state_of(
         &self,
-        object_id: NaifId,
+        target_id: NaifId,
         observer: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        self.transform(Frame::from_ephem_icrs(object_id), observer, epoch, ab_corr)
+        // Translate
+        let state = self
+            .translate(target_id, observer, epoch, true, ab_corr)
+            .context(EphemerisSnafu { action: "state of" })?;
+        // Rotate
+        let dcm = self
+            .rotate(state.frame, observer, epoch)
+            .context(OrientationSnafu { action: "state of" })?;
+
+        (dcm * state)
+            .context(OrientationPhysicsSnafu {})
+            .context(OrientationSnafu { action: "state of" })
     }
 
     /// Alias fo SPICE's `spkezr` where the inputs must be the NAIF IDs of the objects and frames with the caveat that the aberration is moved to the last positional argument.
@@ -158,12 +144,12 @@ impl Almanac {
     /// Returns the unitary 3D vector between two [Frame]s (solid bodies) at desired [Epoch]
     pub fn unit_vector(
         &self,
-        target_frame: Frame,
-        observer_frame: Frame,
+        target_id: NaifId,
+        observer: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        let state = self.transform(target_frame, observer_frame, epoch, ab_corr)?;
+        let state = self.state_of(target_id, observer, epoch, ab_corr)?;
         if state.rmag_km() > 0.0 {
             Ok(state.radius_km / state.rmag_km())
         } else {
@@ -185,7 +171,7 @@ impl Almanac {
         observer_frame: Frame,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        self.unit_vector(SUN_ICRS, observer_frame, epoch, ab_corr)
+        self.unit_vector(SUN, observer_frame, epoch, ab_corr)
     }
 
     /// Returns the unitary 3D vector between Earth and Sun at desired [Epoch].
@@ -194,6 +180,6 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        self.unit_vector(SUN_ICRS, EARTH_ICRS, epoch, ab_corr)
+        self.unit_vector(SUN, EARTH_ICRS, epoch, ab_corr)
     }
 }

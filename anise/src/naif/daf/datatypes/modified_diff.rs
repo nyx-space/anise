@@ -395,7 +395,7 @@ impl<'a> ModifiedDiffRecord<'a> {
         Ok(())
     }
 
-    pub(crate) fn to_pos_vel(&self, epoch_et_s: f64, compute_velocity: bool) -> (Vector3, Vector3) {
+    pub(crate) fn to_pos_vel(self, epoch_et_s: f64, compute_velocity: bool) -> (Vector3, Vector3) {
         let maxdim = self.nodes.len();
 
         //  Set up for the computation of the various differences.

@@ -128,7 +128,7 @@ fn de438s_translation_verif_venus2moon() {
     */
 
     let state = ctx
-        .transform(VENUS_ICRS, MOON_ICRS, epoch, Aberration::NONE)
+        .state_of(VENUS, MOON_ICRS, epoch, Aberration::NONE)
         .unwrap();
 
     let pos_expct_km = Vector3::new(
@@ -356,6 +356,7 @@ fn multithread_query() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn type13_hermite_query() {
     use anise::naif::kpl::parser::convert_tpc;
 

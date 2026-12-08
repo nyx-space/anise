@@ -1,3 +1,4 @@
+use anise::constants::celestial_objects::EARTH;
 use anise::constants::frames::{
     EARTH_ICRS, EARTH_ITRF93, EME2000, GCRF, IAU_JUPITER_FRAME, IAU_MOON_FRAME,
     JUPITER_BARYCENTER_ICRS, MOON_ICRS, MOON_ME_DE440_ME421_FRAME, MOON_PA_DE421_FRAME,
@@ -554,7 +555,7 @@ fn regression_test_issue_431_test() {
     let epoch = Epoch::from_str("2022-06-29 00:00:00 TDB").unwrap();
 
     let expected = almanac
-        .transform(EARTH_ICRS, MOON_PA_DE421_FRAME, epoch, None)
+        .state_of(EARTH, MOON_PA_DE421_FRAME, epoch, None)
         .unwrap();
 
     let computed = almanac

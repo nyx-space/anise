@@ -26,6 +26,7 @@ use crate::{
 use hifitime::{Epoch, TimeScale, TimeSeries};
 use ndarray::Array1;
 use numpy::PyArray1;
+use pyo3::exceptions::PyDeprecationWarning;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 use rayon::prelude::*;
@@ -532,13 +533,23 @@ impl Almanac {
         epoch,
         ab_corr=None,
     ))]
+    #[allow(deprecated)]
     fn py_transform(
         &self,
+        py: Python,
         target_frame: Frame,
         observer_frame: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
+        let warning_type = py.get_type::<PyDeprecationWarning>();
+        PyErr::warn(
+            py,
+            &warning_type,
+            c"`transform` is deprecated, use state_of instead.",
+            1,
+        )
+        .map_err(|e| AlmanacError::PythonInternal { err: e.to_string() })?;
         self.transform(target_frame, observer_frame, epoch, ab_corr)
     }
 
@@ -560,6 +571,7 @@ impl Almanac {
         ab_corr=None,
         suppress_error=None,
     ))]
+    #[allow(deprecated)]
     fn py_transform_many(
         &self,
         py: Python,
@@ -570,6 +582,18 @@ impl Almanac {
         suppress_error: Option<bool>,
     ) -> Vec<CartesianState> {
         let suppress_error = suppress_error.unwrap_or_default();
+
+        let warning_type = py.get_type::<PyDeprecationWarning>();
+        if let Err(e) = PyErr::warn(
+            py,
+            &warning_type,
+            c"`transform_many` is deprecated, use state_of_many instead.",
+            1,
+        ) && !suppress_error
+        {
+            eprintln!("{e}")
+        }
+
         py.detach(|| {
             let mut states = time_series
                 .par_bridge()
@@ -663,25 +687,76 @@ impl Almanac {
     /// # Note
     /// The units will be those of the underlying ephemeris data (typically km and km/s)
     ///
-    /// :type object_id: int
-    /// :type observer: Frame
+    /// :type target_id: int
+    /// :type observer_frame: Frame
     /// :type epoch: Epoch
     /// :type ab_corr: Aberration, optional
     /// :rtype: Orbit
     #[pyo3(name = "state_of", signature=(
-        object_id,
-        observer,
+        target_id,
+        observer_frame,
         epoch,
         ab_corr=None,
     ))]
     fn py_state_of(
         &self,
-        object_id: NaifId,
-        observer: Frame,
+        target_id: NaifId,
+        observer_frame: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        self.state_of(object_id, observer, epoch, ab_corr)
+        self.state_of(target_id, observer_frame, epoch, ab_corr)
+    }
+
+    /// Returns a chronologically sorted list of the Cartesian states that transform the `from_frame` to the `to_frame` for each epoch of the time series, computed in parallel under the hood.
+    /// Note: if any transformation fails, the error will be printed to the stderr.
+    ///
+    /// Refer to [transform] for details.
+    ///
+    /// :type target_frame: int
+    /// :type observer: Frame
+    /// :type time_series: TimeSeries
+    /// :type ab_corr: Aberration, optional
+    /// :type suppress_error: bool, optional
+    /// :rtype: typing.List[Orbit]
+    #[pyo3(name = "state_of_many", signature=(
+        target_id,
+        observer,
+        time_series,
+        ab_corr=None,
+        suppress_error=None,
+    ))]
+    #[allow(deprecated)]
+    fn py_state_of_many(
+        &self,
+        py: Python,
+        target_id: NaifId,
+        observer: Frame,
+        time_series: TimeSeries,
+        ab_corr: Option<Aberration>,
+        suppress_error: Option<bool>,
+    ) -> Vec<CartesianState> {
+        let suppress_error = suppress_error.unwrap_or_default();
+
+        py.detach(|| {
+            let mut states = time_series
+                .par_bridge()
+                .filter_map(|epoch| {
+                    self.state_of(target_id, observer, epoch, ab_corr)
+                        .map_or_else(
+                            |e| {
+                                if !suppress_error {
+                                    eprintln!("{e}");
+                                }
+                                None
+                            },
+                            Some,
+                        )
+                })
+                .collect::<Vec<CartesianState>>();
+            states.sort_by_key(|state| state.epoch);
+            states
+        })
     }
 
     /// Alias fo SPICE's `spkezr` where the inputs must be the NAIF IDs of the objects and frames with the caveat that the aberration is moved to the last positional argument.

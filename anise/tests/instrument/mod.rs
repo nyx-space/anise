@@ -79,12 +79,13 @@ fn lro_camera_fov_from_instrument(almanac: Almanac) {
         almanac.instrument_from_name("LRO Camera").unwrap()
     );
 
-    let lro_frame = Frame::new(-85, ICRS);
+    const LRO_ID: i32 = -85;
+
     let start = almanac.spk_domain(-85).unwrap().0;
     let epoch = start + Unit::Day * 15;
     // Fetch the state of the vehicle in the Moon IAU frame
     let lro_state = almanac
-        .transform(lro_frame, IAU_MOON_FRAME, epoch, None)
+        .state_of(LRO_ID, IAU_MOON_FRAME, epoch, None)
         .unwrap();
 
     let mut dcm_ric_to_inertial = lro_state.dcm3x3_from_ric_to_inertial().unwrap();

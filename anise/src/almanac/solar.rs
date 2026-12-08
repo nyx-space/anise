@@ -124,8 +124,8 @@ impl Almanac {
 mod ut_solar {
     use crate::{
         constants::{
-            celestial_objects::EARTH,
-            frames::{EARTH_ICRS, IAU_EARTH_FRAME, SUN_ICRS},
+            celestial_objects::{EARTH, SUN},
+            frames::{EARTH_ICRS, IAU_EARTH_FRAME},
         },
         prelude::*,
     };
@@ -167,9 +167,7 @@ mod ut_solar {
             let iau_earth = ctx.frame_info(IAU_EARTH_FRAME).unwrap();
 
             // Compute this state in the body fixed frame.
-            let state_bf = ctx
-                .transform(my_sc_j2k, IAU_EARTH_FRAME, epoch, None)
-                .unwrap();
+            let state_bf = ctx.state_of(sc_id, IAU_EARTH_FRAME, epoch, None).unwrap();
             // Build a local point on the surface below this spacecraft
             let nadir_surface_point = Orbit::try_latlongalt(
                 state_bf.latitude_deg().unwrap(),
@@ -180,9 +178,7 @@ mod ut_solar {
             )
             .unwrap();
             // Fetch the state of the sun at this time.
-            let sun_state = ctx
-                .transform(SUN_ICRS, IAU_EARTH_FRAME, epoch, None)
-                .unwrap();
+            let sun_state = ctx.state_of(SUN, IAU_EARTH_FRAME, epoch, None).unwrap();
 
             // Compute the Sun elevation from that point.
             let sun_elevation_deg = ctx
