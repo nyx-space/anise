@@ -17,6 +17,7 @@ use crate::{
     almanac::Almanac,
     analysis::{AlmanacStateSpecSnafu, AnalysisError},
     astro::Aberration,
+    constants::celestial_objects::celestial_name_from_id,
     math::{Matrix3, cartesian::CartesianState, rotation::DCM},
     prelude::Frame,
 };
@@ -132,14 +133,18 @@ impl Plane {
 /// StateSpec allows defining a state from the target to the observer
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct StateSpec {
-    pub target_frame: FrameSpec,
+    pub target_id: i32,
     pub observer_frame: FrameSpec,
     pub ab_corr: Option<Aberration>,
 }
 
 impl fmt::Display for StateSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} -> {}", self.target_frame, self.observer_frame)
+        let body_name = match celestial_name_from_id(self.target_id) {
+            Some(name) => name.to_string(),
+            None => format!("body {}", self.target_id),
+        };
+        write!(f, "{} seen from {}", body_name, self.observer_frame)
     }
 }
 
@@ -158,19 +163,13 @@ impl StateSpec {
 impl StateSpecTrait for StateSpec {
     /// Evaluates this state specification at the provided epoch.
     fn evaluate(&self, epoch: Epoch, almanac: &Almanac) -> Result<CartesianState, AnalysisError> {
-        if let FrameSpec::Loaded(target_frame) = self.target_frame {
-            if let FrameSpec::Loaded(observer_frame) = self.observer_frame {
-                almanac
-                    .transform(target_frame, observer_frame, epoch, self.ab_corr)
-                    .context(AlmanacStateSpecSnafu {
-                        spec: Box::new(self.clone()),
-                        epoch,
-                    })
-            } else {
-                Err(AnalysisError::YetUnimplemented {
-                    err: "custom frames in not yet supported",
+        if let FrameSpec::Loaded(observer_frame) = self.observer_frame {
+            almanac
+                .state_of(self.target_id, observer_frame, epoch, self.ab_corr)
+                .context(AlmanacStateSpecSnafu {
+                    spec: Box::new(self.clone()),
+                    epoch,
                 })
-            }
         } else {
             Err(AnalysisError::YetUnimplemented {
                 err: "custom frames in not yet supported",

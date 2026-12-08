@@ -586,7 +586,7 @@ impl Clone for PyVectorExpr {
 #[pyo3(module = "anise.analysis", name = "StateSpec", get_all, set_all)]
 pub struct PyStateSpec {
     /// :rtype: FrameSpec
-    pub target_frame: PyFrameSpec,
+    pub target_id: NaifId,
     /// :rtype: FrameSpec
     pub observer_frame: PyFrameSpec,
     /// :rtype: Aberration
@@ -596,14 +596,10 @@ pub struct PyStateSpec {
 #[pymethods]
 impl PyStateSpec {
     #[new]
-    #[pyo3(signature=(target_frame, observer_frame, ab_corr=None))]
-    fn new(
-        target_frame: PyFrameSpec,
-        observer_frame: PyFrameSpec,
-        ab_corr: Option<Aberration>,
-    ) -> Self {
+    #[pyo3(signature=(target_id, observer_frame, ab_corr=None))]
+    fn new(target_id: NaifId, observer_frame: PyFrameSpec, ab_corr: Option<Aberration>) -> Self {
         Self {
-            target_frame,
+            target_id,
             observer_frame,
             ab_corr,
         }
@@ -1216,7 +1212,7 @@ impl TryFrom<StateSpec> for PyStateSpec {
     type Error = PyErr;
     fn try_from(value: StateSpec) -> Result<Self, PyErr> {
         Ok(PyStateSpec {
-            target_frame: value.target_frame.try_into()?,
+            target_id: value.target_id,
             observer_frame: value.observer_frame.try_into()?,
             ab_corr: value.ab_corr,
         })
@@ -1556,7 +1552,7 @@ impl From<PyOrthogonalFrame> for OrthogonalFrame {
 impl From<PyStateSpec> for StateSpec {
     fn from(value: PyStateSpec) -> Self {
         StateSpec {
-            target_frame: value.target_frame.into(),
+            target_id: value.target_id,
             observer_frame: value.observer_frame.into(),
             ab_corr: value.ab_corr,
         }

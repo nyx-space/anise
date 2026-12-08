@@ -51,7 +51,7 @@ pub mod prelude {
     pub use super::report::{ReportScalars, ScalarsTable};
     pub use super::specs::{FrameSpec, Plane, StateSpec, StateSpecTrait};
     pub use super::vector_expr::VectorExpr;
-    pub use crate::prelude::Frame;
+    pub use crate::prelude::{Frame, Orbit};
 }
 
 #[derive(Debug, PartialEq, Snafu)]
@@ -230,11 +230,10 @@ mod ut_analysis {
     use crate::analysis::report::ReportScalars;
     use crate::analysis::specs::{OrthogonalFrame, Plane};
     use crate::astro::{Aberration, Location, TerrainMask};
-    use crate::constants::frames::{
-        EME2000, GCRF, IAU_EARTH_FRAME, MOON_ICRS, SUN_ICRS, VENUS_ICRS,
-    };
+    use crate::constants::celestial_objects::{EARTH, MOON, SUN};
+    use crate::constants::frames::{EME2000, IAU_EARTH_FRAME, MOON_ICRS, SUN_ICRS, VENUS_ICRS};
     use crate::ephemerides::ephemeris::Ephemeris;
-    use crate::prelude::{Almanac, Frame, Orbit};
+    use crate::prelude::Almanac;
     use crate::structure::LocationDataSet;
     use hifitime::{Duration, Epoch, TimeSeries, Unit};
     use rstest::*;
@@ -306,16 +305,15 @@ mod ut_analysis {
 
     #[test]
     fn test_displays() {
-        let from_frame = FrameSpec::Loaded(EME2000);
         let to_frame = FrameSpec::Loaded(SUN_ICRS);
 
         let state = StateSpec {
-            target_frame: from_frame,
+            target_id: EARTH,
             observer_frame: to_frame,
             ab_corr: Aberration::NONE,
         };
 
-        assert_eq!(format!("{state}"), "Earth J2000 -> Sun ICRS");
+        assert_eq!(format!("{state}"), "Earth seen from Sun ICRS");
 
         let r = VectorExpr::Radius(state.clone());
         let v = VectorExpr::Velocity(state.clone());
@@ -329,11 +327,11 @@ mod ut_analysis {
     #[rstest]
     fn test_analysis_gen_report(almanac: Almanac) {
         // Try to compute the SMA of the Earth with respect to the Sun.
-        let target_frame = FrameSpec::Loaded(GCRF);
+        let target_id = EARTH;
         let observer_frame = FrameSpec::Loaded(MOON_ICRS);
 
         let state = StateSpec {
-            target_frame: target_frame.clone(),
+            target_id,
             observer_frame: observer_frame.clone(),
             ab_corr: Aberration::NONE,
         };
@@ -346,7 +344,7 @@ mod ut_analysis {
         };
 
         let sun_state = StateSpec {
-            target_frame,
+            target_id,
             observer_frame: FrameSpec::Loaded(SUN_ICRS),
             ab_corr: Aberration::LT,
         };
@@ -363,9 +361,8 @@ mod ut_analysis {
         println!("{proj}");
 
         // Rebuild the Local Solar Time calculation
-        let sun_frame = FrameSpec::Loaded(SUN_ICRS);
         let earth_sun = StateSpec {
-            target_frame: sun_frame,
+            target_id: SUN,
             observer_frame: observer_frame.clone(),
             ab_corr: Aberration::LT,
         };
@@ -547,7 +544,7 @@ mod ut_analysis {
         // The one-way light time from a ground location is just the range to that
         // location divided by the speed of light, so the two expressions must agree.
         let state = StateSpec {
-            target_frame: FrameSpec::Loaded(Frame::from_ephem_icrs(-85)),
+            target_id: -85,
             observer_frame: FrameSpec::Loaded(EME2000),
             ab_corr: Aberration::NONE,
         };
@@ -593,10 +590,8 @@ mod ut_analysis {
     fn test_analysis_event(mut almanac: Almanac) {
         use crate::analysis::event_ops::find_arc_intersections;
 
-        let lro_frame = Frame::from_ephem_icrs(-85);
-
         let lro_state_spec = StateSpec {
-            target_frame: FrameSpec::Loaded(lro_frame),
+            target_id: -85,
             observer_frame: FrameSpec::Loaded(MOON_ICRS),
             ab_corr: None,
         };
@@ -1114,7 +1109,7 @@ mod ut_analysis {
         assert!(((end2 - ephem2.end_epoch().unwrap()).abs()) < Unit::Microsecond * 1);
 
         let state_spec_ephem1 = StateSpec {
-            target_frame: FrameSpec::Loaded(Frame::new(-10, 1)),
+            target_id: -10,
             observer_frame: FrameSpec::Loaded(EME2000),
             ab_corr: None,
         };
@@ -1133,7 +1128,7 @@ mod ut_analysis {
                 },
                 b: VectorExpr::Rotate {
                     v: Box::new(VectorExpr::Radius(StateSpec {
-                        target_frame: FrameSpec::Loaded(Frame::new(-11, 1)),
+                        target_id: -11,
                         observer_frame: FrameSpec::Loaded(EME2000),
                         ab_corr: None,
                     })),
@@ -1163,7 +1158,7 @@ mod ut_analysis {
         // We can find the minimums of the closest RIC difference with the shortcut.
         let e_ric = Event {
             scalar: ScalarExpr::RicDiff(StateSpec {
-                target_frame: FrameSpec::Loaded(Frame::new(-11, 1)),
+                target_id: -11,
                 observer_frame: FrameSpec::Loaded(EME2000),
                 ab_corr: None,
             }),
@@ -1192,7 +1187,7 @@ mod ut_analysis {
                 }))),
                 b: Box::new(VectorExpr::Rotate {
                     v: Box::new(VectorExpr::Radius(StateSpec {
-                        target_frame: FrameSpec::Loaded(Frame::new(-11, 1)),
+                        target_id: -11,
                         observer_frame: FrameSpec::Loaded(EME2000),
                         ab_corr: None,
                     })),
@@ -1262,7 +1257,7 @@ mod ut_analysis {
             .with_location_data_as(corrupt, Some("corrupt".to_string()));
 
         let state_spec = StateSpec {
-            target_frame: FrameSpec::Loaded(MOON_ICRS),
+            target_id: MOON,
             observer_frame: FrameSpec::Loaded(EME2000),
             ab_corr: Aberration::NONE,
         };
@@ -1279,10 +1274,8 @@ mod ut_analysis {
 
     #[rstest]
     fn test_visibility_arcs_aberration_and_occultation(almanac: Almanac) {
-        let lro_frame = Frame::from_ephem_icrs(-85);
-
         let lro_state_spec = StateSpec {
-            target_frame: FrameSpec::Loaded(lro_frame),
+            target_id: -85,
             observer_frame: FrameSpec::Loaded(MOON_ICRS),
             ab_corr: Aberration::LT,
         };

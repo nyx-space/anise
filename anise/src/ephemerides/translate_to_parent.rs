@@ -142,10 +142,7 @@ impl Almanac {
 
         Ok((pos_km, vel_km_s, new_frame))
     }
-}
 
-#[cfg_attr(feature = "python", pymethods)]
-impl Almanac {
     /// Performs the GEOMETRIC translation to the parent.
     ///
     /// :type source: Frame
@@ -167,7 +164,10 @@ impl Almanac {
             frame,
         })
     }
+}
 
+#[cfg_attr(feature = "python", pymethods)]
+impl Almanac {
     /// Returns the state of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
     ///
     /// :type source_id: int

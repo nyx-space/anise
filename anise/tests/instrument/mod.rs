@@ -285,7 +285,7 @@ fn lro_camera_fov_from_analysis(mut almanac: Almanac) {
             z: 0.0,
         }),
         primary_vec: Box::new(VectorExpr::Velocity(StateSpec {
-            target_frame: FrameSpec::Loaded(MOON_ICRS),
+            target_id: MOON,
             observer_frame: FrameSpec::Loaded(lro_frame),
             ab_corr: None,
         })),
@@ -295,7 +295,7 @@ fn lro_camera_fov_from_analysis(mut almanac: Almanac) {
             z: -1.0,
         }),
         secondary_vec: Box::new(VectorExpr::Radius(StateSpec {
-            target_frame: FrameSpec::Loaded(MOON_ICRS),
+            target_id: MOON,
             observer_frame: FrameSpec::Loaded(lro_frame),
             ab_corr: None,
         })),
@@ -318,7 +318,7 @@ fn lro_camera_fov_from_analysis(mut almanac: Almanac) {
     let events = almanac
         .report_event_arcs(
             &StateSpec {
-                target_frame: FrameSpec::Loaded(lro_frame),
+                target_id: -85,
                 observer_frame: FrameSpec::Loaded(iau_moon),
                 ab_corr: None,
             },
