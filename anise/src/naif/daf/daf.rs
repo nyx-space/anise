@@ -41,6 +41,7 @@ impl MutKind for BytesMut {}
 pub(crate) const RCRD_LEN: usize = 1024;
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct GenericDAF<R: NAIFSummaryRecord, B: MutKind> {
+    /// DAF bytes in the host's native byte order.
     pub bytes: B,
     pub file_record: FileRecord,
     /// CRC32 field enables memory scrubbing, reducing memory errors in a radiation-laden environment.
@@ -626,6 +627,10 @@ impl<R: NAIFSummaryRecord> DAF<R> {
 
     /// Parse the provided bytes as a SPICE Double Array File.
     ///
+    /// IEEE SPK and binary PCK files in either byte order are supported.
+    /// Foreign-endian input is converted to native byte order once; native input
+    /// retains its original buffer.
+    ///
     /// # DAF File Structure
     /// A DAF is composed of three main parts:
     /// 1.  **File Record:** The first record (1024 bytes) of the file. It contains metadata about the file, such as the endianness, the number of records, and pointers to the other sections.
@@ -634,7 +639,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
     ///
     /// # Parsing Process
     /// 1.  The entire file is read into a `Bytes` object.
-    /// 2.  The CRC32 checksum of the bytes is computed.
+    /// 2.  Foreign-endian input is normalized to native byte order.
     /// 3.  The `file_record` and `name_record` are parsed to ensure the file is a valid DAF.
     pub fn parse(bytes: Bytes) -> Result<Self, DAFError> {
         // Preserve native files (including their existing validation/error path).
@@ -716,7 +721,10 @@ impl<R: NAIFSummaryRecord> DAF<R> {
         Ok(me)
     }
 
-    /// Parse the DAF only if the CRC32 checksum of the data is valid
+    /// Parse the DAF only if the CRC32 of the original input matches `expected`.
+    ///
+    /// For foreign-endian input, a new checksum is stored after normalization.
+    /// Subsequent `scrub()` calls check the in-memory bytes, not the original file.
     pub fn check_then_parse(bytes: Bytes, expected: u32) -> Result<Self, DAFError> {
         let computed = crc32fast::hash(&bytes);
         if computed != expected {

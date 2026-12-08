@@ -38,11 +38,14 @@ fn pointer(bytes: &[u8], offset: usize, endian: Endian, limit: usize) -> Result<
 ///
 /// This works in either direction on either host byte order. Only numerical words
 /// are reversed: comments, names, FTP markers, padding and unused bytes are kept.
+/// Floating-point bit patterns, including signed zero and NaN payloads, are preserved.
 /// SPK summaries require ND=2/NI=6; binary PCK summaries require ND=2/NI=5.
 /// Other DAF architectures and non-IEEE encodings are not supported.
 ///
 /// The entire summary chain and array bounds are checked before producing output.
 /// This validates the DAF container, not the semantics of every SPK/PCK data type.
+/// For a byte-for-byte file round trip, convert the original input bytes.
+/// See the [NAIF DAF Required Reading](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/req/daf.html).
 pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, DAFError> {
     let header = bytes
         .get(..FileRecord::SIZE)
