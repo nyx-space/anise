@@ -673,20 +673,6 @@ impl Orbit {
     /// PQW is undefined for circular orbits. Degenerate axes return an error.
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
-        match local_frame {
-            LocalFrame::Inertial => {
-                return Ok(DCM::identity(
-                    self.frame.orientation_id,
-                    self.frame.orientation_id,
-                ));
-            }
-            LocalFrame::RIC | LocalFrame::RCN | LocalFrame::RICInertial => {
-                return self.dcm3x3_from_ric_to_inertial();
-            }
-            LocalFrame::VNC | LocalFrame::VNCInertial => return self.dcm3x3_from_vnc_to_inertial(),
-            LocalFrame::TNW | LocalFrame::TNWInertial => return self.dcm3x3_from_tnw_to_inertial(),
-            _ => {}
-        }
         let unit = |axis: Vector3, action: &'static str| -> PhysicsResult<Vector3> {
             let norm = axis.norm();
             if !norm.is_finite() || norm <= f64::EPSILON {
@@ -699,21 +685,37 @@ impl Orbit {
             }
             Ok(axis / norm)
         };
-        let w = unit(
-            self.hvec()?,
-            "local frame requires nonzero angular momentum",
-        )?;
+        let normal = || {
+            unit(
+                self.hvec()?,
+                "local frame requires nonzero angular momentum",
+            )
+        };
         let axes = match local_frame {
+            LocalFrame::Inertial => {
+                return Ok(DCM::identity(
+                    self.frame.orientation_id,
+                    self.frame.orientation_id,
+                ));
+            }
+            LocalFrame::RIC | LocalFrame::RCN | LocalFrame::RICInertial => {
+                return self.dcm3x3_from_ric_to_inertial();
+            }
+            LocalFrame::VNC | LocalFrame::VNCInertial => return self.dcm3x3_from_vnc_to_inertial(),
+            LocalFrame::TNW | LocalFrame::TNWInertial => return self.dcm3x3_from_tnw_to_inertial(),
             LocalFrame::NTW | LocalFrame::NTWInertial => {
+                let w = normal()?;
                 let t = unit(self.velocity_km_s, "NTW requires nonzero velocity")?;
                 [t.cross(&w), t, w]
             }
             LocalFrame::LVLH | LocalFrame::LVLHInertial => {
+                let w = normal()?;
                 let z = -unit(self.radius_km, "LVLH requires nonzero radius")?;
                 let y = -w;
                 [y.cross(&z), y, z]
             }
             LocalFrame::EQW => {
+                let w = normal()?;
                 let e = unit(
                     Vector3::z().cross(&w),
                     "EQW is undefined for equatorial orbits",
@@ -721,6 +723,7 @@ impl Orbit {
                 [e, w.cross(&e), w]
             }
             LocalFrame::PQW => {
+                let w = normal()?;
                 let eccentricity = self.evec()?;
                 if eccentricity.norm() < ECC_EPSILON {
                     return Err(PhysicsError::Circular {
@@ -731,7 +734,6 @@ impl Orbit {
                 let p = unit(eccentricity, "PQW requires a defined periapsis")?;
                 [p, w.cross(&p), w]
             }
-            _ => unreachable!("existing local frames returned above"),
         };
         Ok(DCM {
             rot_mat: Matrix3::from_columns(&axes),

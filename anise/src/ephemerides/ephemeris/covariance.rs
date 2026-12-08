@@ -20,8 +20,27 @@ use pyo3::prelude::*;
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 #[cfg_attr(feature = "metaload", derive(serde_dhall::StaticType))]
-/// Orbit-relative frames. Bare local names select rotating frames, except EQW/PQW,
-/// whose SANA definitions are quasi-inertial. See `LocalFrame::from_str` for aliases.
+/// Orbit-relative frames from the [SANA registry](https://sanaregistry.org/r/orbit_relative_reference_frames/).
+///
+/// Let R be the unit position, V the unit velocity, W the unit orbital normal,
+/// E the unit ascending-node direction, and P the unit periapsis direction.
+///
+/// | Frame | X | Y | Z |
+/// | --- | --- | --- | --- |
+/// | RSW (RIC/RTN/RCN) | R | W × R | W |
+/// | VNC | V | W | V × W |
+/// | TNW | V | W × V | W |
+/// | NTW | V × W | V | W |
+/// | LVLH | W × R | −W | −R |
+/// | EQW | E | W × E | W |
+/// | PQW | P | W × P | W |
+///
+/// Bare names select rotating frames, except EQW and PQW, which are
+/// quasi-inertial. Inertial variants omit the rotating-frame transport term.
+/// Rotating variants use the existing two-body finite-difference derivative.
+/// EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
+/// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RTN.
+/// Sun-dependent NSW and topocentric SEZ are outside this orbit-only interface.
 #[non_exhaustive]
 pub enum LocalFrame {
     Inertial,

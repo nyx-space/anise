@@ -74,15 +74,21 @@ fn names_defaults_and_unknowns() {
 }
 
 #[test]
-fn independent_sana_axis_definitions_and_handedness() {
-    let state = orbit(0.3, 42.0);
-    let r = state.radius_km.normalize();
-    let v = state.velocity_km_s.normalize();
-    let w = state.radius_km.cross(&state.velocity_km_s).normalize();
-    let ascending_node = Vector3::new(31f64.to_radians().cos(), 31f64.to_radians().sin(), 0.0);
-    let (so, co) = 31f64.to_radians().sin_cos();
-    let (sw, cw) = 47f64.to_radians().sin_cos();
-    let (si, ci) = 42f64.to_radians().sin_cos();
+fn sana_axes_from_eutelsat_opm() {
+    use anise::ephemerides::opm::Opm;
+
+    let mut state = Opm::from_ccsds_opm_file("../data/tests/ccsds/opm/eutelsat_w4.opm")
+        .unwrap()
+        .orbit;
+    // GM, Cartesian state and orbital elements from the GSOC OPM.
+    state.frame.mu_km3_s2 = Some(398600.4415);
+    let r = Vector3::new(6655.9942, -40218.5751, -82.9177).normalize();
+    let v = Vector3::new(3.11548208, 0.47042605, -0.00101495).normalize();
+    let (so, co) = 17.604721_f64.to_radians().sin_cos();
+    let (sw, cw) = 218.242943_f64.to_radians().sin_cos();
+    let (si, ci) = 0.117746_f64.to_radians().sin_cos();
+    let w = Vector3::new(so * si, -co * si, ci);
+    let ascending_node = Vector3::new(co, so, 0.0);
     let periapsis = Vector3::new(co * cw - so * sw * ci, so * cw + co * sw * ci, sw * si);
     for (frame, expected) in [
         (LocalFrame::NTW, [v.cross(&w), v, w]),
@@ -95,10 +101,12 @@ fn independent_sana_axis_definitions_and_handedness() {
     ] {
         let dcm = state.dcm3x3_to_inertial(frame).unwrap();
         assert!(
-            (dcm.rot_mat - Matrix3::from_columns(&expected)).norm() < 1e-12,
+            // The OPM's published Cartesian and Keplerian values are rounded.
+            (dcm.rot_mat - Matrix3::from_columns(&expected)).norm() < 1e-6,
             "{frame}"
         );
     }
+    let state = orbit(0.3, 42.0);
     for frame in frames() {
         let dcm = state.dcm_to_inertial(frame).unwrap();
         assert!((dcm.rot_mat.transpose() * dcm.rot_mat - Matrix3::identity()).norm() < 1e-12);
