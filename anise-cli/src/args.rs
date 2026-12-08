@@ -24,7 +24,7 @@ pub enum Actions {
     Check {
         /// Path to ANISE file
         file: PathBuf,
-        /// CRC32 checksum
+        /// CRC32 checksum (DAF files must be in native byte order).
         crc32_checksum: u32,
     },
     /// Inspects what's in an ANISE file (and also checks the integrity)
