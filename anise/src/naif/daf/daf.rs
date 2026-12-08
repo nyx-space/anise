@@ -22,7 +22,7 @@ use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::Deref;
 use hifitime::{Epoch, Unit};
-use log::error;
+use log::{error, warn};
 use snafu::ResultExt;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -616,19 +616,29 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
 }
 
 impl<R: NAIFSummaryRecord> DAF<R> {
-    /// Parse the provided bytes as a SPICE Double Array File.
+    /// Parse a SPICE DAF. Foreign IEEE byte order is converted to native order.
     ///
-    /// # DAF File Structure
-    /// A DAF is composed of three main parts:
-    /// 1.  **File Record:** The first record (1024 bytes) of the file. It contains metadata about the file, such as the endianness, the number of records, and pointers to the other sections.
-    /// 2.  **Comment Area:** An optional area for storing comments.
-    /// 3.  **Summary/Name Records and Data:** The remaining records contain the summary records, name records, and the actual data arrays. The file record contains pointers to the start of these sections.
-    ///
-    /// # Parsing Process
-    /// 1.  The entire file is read into a `Bytes` object.
-    /// 2.  The CRC32 checksum of the bytes is computed.
-    /// 3.  The `file_record` and `name_record` are parsed to ensure the file is a valid DAF.
+    /// Conversion changes the underlying bytes and their CRC32.
     pub fn parse(bytes: Bytes) -> Result<Self, DAFError> {
+        use crate::naif::Endian;
+
+        let native = Endian::u64_native();
+        let foreign = match bytes.get(88..96) {
+            Some(b"BIG-IEEE") => native != Endian::Big,
+            Some(b"LTL-IEEE") => native != Endian::Little,
+            _ => false,
+        };
+        let bytes = if foreign {
+            let converted = super::convert_daf_endianness(&bytes, native)?;
+            warn!("DAF converted to native byte order; CRC32 is for the converted bytes");
+            Bytes::from(converted)
+        } else {
+            bytes
+        };
+        Self::parse_native(bytes)
+    }
+
+    fn parse_native(bytes: Bytes) -> Result<Self, DAFError> {
         // Check that the file record and name record can be parsed successfully.
         // This validates that the file is a DAF and that the endianness is correct.
         let file_record = file_record::<R>(&bytes[..])?;
@@ -697,7 +707,10 @@ impl<R: NAIFSummaryRecord> DAF<R> {
         Ok(me)
     }
 
-    /// Parse the DAF only if the CRC32 checksum of the data is valid
+    /// Verify the supplied bytes against the expected CRC32 before parsing.
+    ///
+    /// Checked loading requires native byte order. Convert foreign files explicitly
+    /// and provide the checksum of the converted file.
     pub fn check_then_parse(bytes: Bytes, expected: u32) -> Result<Self, DAFError> {
         let computed = crc32fast::hash(&bytes);
         if computed != expected {
@@ -709,7 +722,17 @@ impl<R: NAIFSummaryRecord> DAF<R> {
             });
         }
 
-        let mut me = Self::parse(bytes)?;
+        let mut me = Self::parse_native(bytes).inspect_err(|err| {
+            if matches!(
+                err,
+                DAFError::FileRecord {
+                    source: FileRecordError::WrongEndian,
+                    ..
+                }
+            ) {
+                warn!("Convert the DAF to native byte order and recompute its CRC32");
+            }
+        })?;
         me.crc32 = Some(computed);
         Ok(me)
     }
@@ -731,7 +754,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
         Self::parse(bytes)
     }
 
-    /// Loads the provided path on the heap and parse if the CRC32 matches the expected one.
+    /// Load a native-order DAF if the file's CRC32 matches the expected value.
     pub fn load_with_check(path: &str, expected: u32) -> Result<Self, DAFError> {
         let bytes = match std::fs::read(path) {
             Err(e) => {
@@ -892,22 +915,12 @@ mod daf_ut {
 
     #[test]
     fn load_big_endian() {
-        // Ensure this fails
-        assert_eq!(
-            SPK::load("../data/gmat-hermite-big-endian.bsp"),
-            Err(DAFError::FileRecord {
-                kind: "SPKSummaryRecord",
-                source: FileRecordError::WrongEndian
-            })
+        let daf = SPK::load("../data/gmat-hermite-big-endian.bsp").unwrap();
+        assert!(!daf.data_summaries(None).unwrap().is_empty());
+        assert!(
+            daf.data_from_name::<HermiteSetType13>("SPK_SEGMENT")
+                .is_ok()
         );
-
-        // Now ensure the error is correctly printed
-        if let Err(e) = BPC::load("../data/gmat-hermite-big-endian.bsp") {
-            assert_eq!(
-                format!("{e}"),
-                "DAF/BPCSummaryRecord: file record issue: endian of file does not match the endian order of the machine".to_string()
-            );
-        }
     }
 
     #[test]

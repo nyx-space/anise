@@ -316,3 +316,108 @@ fn test_multisummary_daf_gh420() {
         .into();
     println!("{q}");
 }
+
+#[test]
+fn test_foreign_daf_crc32() {
+    let filename = if cfg!(target_endian = "little") {
+        "../data/gmat-hermite-big-endian.bsp"
+    } else {
+        "../data/gmat-hermite.bsp"
+    };
+    use anise::errors::IntegrityError;
+    use anise::naif::daf::{DAFError, file_record::FileRecordError};
+
+    let bytes = bytes::Bytes::from(std::fs::read(filename).unwrap());
+    let file_crc = crc32fast::hash(&bytes);
+    assert_eq!(
+        SPK::check_then_parse(bytes.clone(), file_crc.wrapping_add(1)),
+        Err(DAFError::DAFIntegrity {
+            source: IntegrityError::ChecksumInvalid {
+                expected: Some(file_crc.wrapping_add(1)),
+                computed: file_crc,
+            },
+        })
+    );
+    assert!(matches!(
+        SPK::check_then_parse(bytes.clone(), file_crc),
+        Err(DAFError::FileRecord {
+            source: FileRecordError::WrongEndian,
+            ..
+        })
+    ));
+
+    let daf = SPK::parse(bytes).unwrap();
+    let resident_crc = daf.crc32();
+    assert_ne!(file_crc, resident_crc);
+    let native = daf.bytes;
+    let native_ptr = native.as_ptr();
+    let checked = SPK::check_then_parse(native, resident_crc).unwrap();
+    assert_eq!(checked.bytes.as_ptr(), native_ptr);
+    assert_eq!(checked.crc32, Some(resident_crc));
+    assert!(checked.scrub().is_ok());
+
+    let mut checked = checked.to_mutable();
+    checked.bytes[0] ^= 1;
+    assert!(checked.scrub().is_err());
+}
+
+#[test]
+fn test_deep_impact_type8() {
+    // NAIF Deep Impact archive, di_finalenc_nav_v1.bsp (BIG-IEEE).
+    // Reference: BINGO conversion to LTL-IEEE, then SpiceyPy spkgeo(-140, et, "J2000", 1000093).
+    let almanac = Almanac::default().with_spk(SPK::load("../data/di_finalenc_nav_v1.bsp").unwrap());
+    let target = Frame::from_ephem_icrs(-140);
+    let center = Frame::from_ephem_icrs(1000093);
+    let reference: [(f64, [f64; 6]); 3] = [
+        (
+            173686107.0,
+            [
+                366904.96607056895,
+                144121.68403897676,
+                -184350.54751756287,
+                -8.602558,
+                -3.3705549999999995,
+                4.311428,
+            ],
+        ),
+        (
+            173728849.0,
+            [
+                -785.585968496603,
+                57.4268120068539,
+                -71.50288686995113,
+                -8.602557000000001,
+                -3.3705560000000006,
+                4.311428,
+            ],
+        ),
+        (
+            173771592.0,
+            [
+                -368484.1571086923,
+                -144011.4910969958,
+                184210.43735793568,
+                -8.602520040474802,
+                -3.3706429999999994,
+                4.311329,
+            ],
+        ),
+    ];
+    for (et, expected) in reference {
+        let state = almanac
+            .translate_geometric(target, center, Epoch::from_et_seconds(et))
+            .unwrap();
+        for (actual, expected) in state
+            .radius_km
+            .iter()
+            .chain(state.velocity_km_s.iter())
+            .copied()
+            .zip(expected)
+        {
+            assert!(
+                (actual - expected).abs() <= 8.0 * f64::EPSILON * expected.abs().max(1.0),
+                "{et}: {actual} != {expected}"
+            );
+        }
+    }
+}

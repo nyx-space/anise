@@ -1,7 +1,7 @@
 extern crate pretty_env_logger;
 use std::collections::HashSet;
 use std::env::{set_var, var};
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use anise::math::interpolation::InterpolationError;
@@ -77,6 +77,28 @@ fn main() -> Result<(), CliErrors> {
 
     let cli = CliArgs::parse();
     match cli.action {
+        Actions::ConvertDaf {
+            input,
+            output,
+            endianness,
+        } => {
+            let bytes = std::fs::read(input).context(FileNotFoundSnafu)?;
+            let target = match endianness {
+                args::ByteOrder::Little => anise::naif::Endian::Little,
+                args::ByteOrder::Big => anise::naif::Endian::Big,
+            };
+            let converted =
+                anise::naif::daf::convert_daf_endianness(&bytes, target).context(CliDAFSnafu)?;
+            // Validate/convert before creating output; refuse overwriting the source
+            // or any existing file even when the caller gives the same path twice.
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(output)
+                .context(FilePersistSnafu)?;
+            file.write_all(&converted).context(FilePersistSnafu)?;
+            Ok(())
+        }
         Actions::Check {
             file,
             crc32_checksum,

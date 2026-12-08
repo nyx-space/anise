@@ -125,6 +125,16 @@ impl FileRecord {
     }
 
     pub fn endianness(&self) -> Result<Endian, FileRecordError> {
+        let file_endian = self.byte_order()?;
+        if file_endian != Endian::f64_native() || file_endian != Endian::u64_native() {
+            Err(FileRecordError::WrongEndian)
+        } else {
+            Ok(file_endian)
+        }
+    }
+
+    /// The byte order recorded in this file, independent of the current host.
+    pub fn byte_order(&self) -> Result<Endian, FileRecordError> {
         let str_endianness = core::str::from_utf8(&self.endian_str).context(ParsingSnafu)?;
 
         let file_endian = if str_endianness == "LTL-IEEE" {
@@ -136,11 +146,7 @@ impl FileRecord {
                 read: str_endianness.to_string(),
             });
         };
-        if file_endian != Endian::f64_native() || file_endian != Endian::u64_native() {
-            Err(FileRecordError::WrongEndian)
-        } else {
-            Ok(file_endian)
-        }
+        Ok(file_endian)
     }
 
     pub fn internal_filename(&self) -> Result<&str, FileRecordError> {

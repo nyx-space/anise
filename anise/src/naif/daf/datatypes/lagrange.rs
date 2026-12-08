@@ -9,7 +9,7 @@
  */
 
 use core::fmt;
-use hifitime::{Duration, Epoch, TimeUnits};
+use hifitime::Epoch;
 use snafu::{ResultExt, ensure};
 
 use crate::{
@@ -26,8 +26,10 @@ use super::posvel::PositionVelocityRecord;
 
 #[derive(PartialEq)]
 pub struct LagrangeSetType8<'a> {
-    pub first_state_epoch: Epoch,
-    pub step_size: Duration,
+    /// Ephemeris seconds past J2000, as stored in the DAF footer.
+    pub first_state_epoch_et_s: f64,
+    /// Sampling interval in seconds, as stored in the DAF footer.
+    pub step_size_s: f64,
     pub degree: usize,
     pub num_records: usize,
     pub record_data: &'a [f64],
@@ -37,9 +39,9 @@ impl fmt::Display for LagrangeSetType8<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Lagrange Type 8: start: {:E}\tstep: {}\twindow size: {}\tnum records: {}\tlen data: {}",
-            self.first_state_epoch,
-            self.step_size,
+            "Lagrange Type 8: start: {:E}\tstep: {} s\twindow size: {}\tnum records: {}\tlen data: {}",
+            Epoch::from_et_seconds(self.first_state_epoch_et_s),
+            self.step_size_s,
             self.degree,
             self.num_records,
             self.record_data.len()
@@ -73,7 +75,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             });
         }
 
-        let first_state_epoch = Epoch::from_et_seconds(seconds_since_j2000);
         let step_size_s = slice[slice.len() - 3];
         if !step_size_s.is_finite() {
             return Err(DecodingError::Integrity {
@@ -84,7 +85,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             });
         }
 
-        let step_size = step_size_s.seconds();
         // Bound the degree on the raw f64 rather than after the cast: a large value in the
         // footer saturates the usize cast, so `degree + 1` overflows before the window size
         // is compared to MAX_SAMPLES, and a negative or NaN value would land on zero instead.
@@ -117,8 +117,8 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         );
 
         Ok(Self {
-            first_state_epoch,
-            step_size,
+            first_state_epoch_et_s: seconds_since_j2000,
+            step_size_s,
             degree,
             num_records,
             record_data,
@@ -143,8 +143,8 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         epoch_et_s: f64,
         _: &S,
     ) -> Result<Self::StateKind, InterpolationError> {
-        let t0 = self.first_state_epoch.to_et_seconds();
-        let h = self.step_size.to_seconds();
+        let t0 = self.first_state_epoch_et_s;
+        let h = self.step_size_s;
 
         if h.abs() < f64::EPSILON {
             return Err(InterpolationError::CorruptedData {
@@ -182,8 +182,9 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         let last_idx = (first_idx + group_size as isize).min(self.num_records as isize);
         let actual_group_size = (last_idx - first_idx) as usize;
 
-        // Statically allocated arrays of the maximum number of samples
-        let mut epochs = [0.0; MAX_SAMPLES];
+        // Use local, equally spaced sample indices to avoid rounding absolute ET values.
+        let sample_index = (epoch_et_s - (t0 + first_idx as f64 * h)) / h;
+        let mut indices = [0.0; MAX_SAMPLES];
         let mut xs = [0.0; MAX_SAMPLES];
         let mut ys = [0.0; MAX_SAMPLES];
         let mut zs = [0.0; MAX_SAMPLES];
@@ -201,38 +202,38 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             vxs[cno] = record.vx_km_s;
             vys[cno] = record.vy_km_s;
             vzs[cno] = record.vz_km_s;
-            epochs[cno] = t0 + (cur_idx as f64) * h;
+            indices[cno] = cno as f64;
         }
 
         let (x_km, _) = lagrange_eval(
-            &epochs[..actual_group_size],
+            &indices[..actual_group_size],
             &xs[..actual_group_size],
-            epoch_et_s,
+            sample_index,
         )?;
         let (y_km, _) = lagrange_eval(
-            &epochs[..actual_group_size],
+            &indices[..actual_group_size],
             &ys[..actual_group_size],
-            epoch_et_s,
+            sample_index,
         )?;
         let (z_km, _) = lagrange_eval(
-            &epochs[..actual_group_size],
+            &indices[..actual_group_size],
             &zs[..actual_group_size],
-            epoch_et_s,
+            sample_index,
         )?;
         let (vx_km_s, _) = lagrange_eval(
-            &epochs[..actual_group_size],
+            &indices[..actual_group_size],
             &vxs[..actual_group_size],
-            epoch_et_s,
+            sample_index,
         )?;
         let (vy_km_s, _) = lagrange_eval(
-            &epochs[..actual_group_size],
+            &indices[..actual_group_size],
             &vys[..actual_group_size],
-            epoch_et_s,
+            sample_index,
         )?;
         let (vz_km_s, _) = lagrange_eval(
-            &epochs[..actual_group_size],
+            &indices[..actual_group_size],
             &vzs[..actual_group_size],
-            epoch_et_s,
+            sample_index,
         )?;
 
         Ok((
@@ -583,7 +584,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
 mod ut_lagrange {
     use super::*;
     use crate::naif::spk::summary::SPKSummaryRecord;
-    use hifitime::Epoch;
 
     #[test]
     fn rejects_oversized_window_without_overflow() {
@@ -705,7 +705,7 @@ mod ut_lagrange {
         let num_records = 100;
         let degree = 3;
         let h = 60.0;
-        let t0 = Epoch::from_et_seconds(0.0);
+        let t0 = 0.0;
 
         let mut record_data = Vec::with_capacity(num_records * 6);
         for i in 0..num_records {
@@ -720,8 +720,8 @@ mod ut_lagrange {
         }
 
         let dataset = LagrangeSetType8 {
-            first_state_epoch: t0,
-            step_size: h.seconds(),
+            first_state_epoch_et_s: t0,
+            step_size_s: h,
             degree,
             num_records,
             record_data: &record_data,

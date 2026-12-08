@@ -54,3 +54,4 @@ download_if_missing "https://public-data.nyxspace.com/nyx/examples/lrorg_2023349
 download_if_missing "https://public-data.nyxspace.com/anise/ci/mro.bsp" "mro.bsp"
 download_if_missing "https://public-data.nyxspace.com/anise/ci/earth_2025_250826_2125_predict.bpc" "earth_2025_250826_2125_predict.bpc"
 download_if_missing "https://public-data.nyxspace.com/anise/ci/ceres_horizons_type21.bsp" "ceres_horizons_type21.bsp"
+download_if_missing "https://naif.jpl.nasa.gov/pub/naif/pds/data/di-c-spice-6-v1.0/disp_1000/data/spk/di_finalenc_nav_v1.bsp" "di_finalenc_nav_v1.bsp"
