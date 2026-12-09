@@ -192,8 +192,13 @@ impl Almanac {
                 // Aberration correction case. This is a rewrite of NAIF SPICE's `spkapo`.
 
                 // Find the geometric position of the observer body with respect to the solar system barycenter (SSB).
-                let obs_ssb =
-                    self.translate(observer_id, SSB_ICRS, epoch, compute_velocity, None)?;
+                let obs_ssb = self.translate(
+                    observer_id,
+                    SSB_ICRS,
+                    epoch,
+                    compute_velocity || ab_corr.stellar,
+                    None,
+                )?;
                 let obs_ssb_pos_km = obs_ssb.radius_km;
                 let obs_ssb_vel_km_s = obs_ssb.velocity_km_s;
 
@@ -219,7 +224,13 @@ impl Almanac {
                     let epoch_lt = epoch + lt_sign * one_way_lt_s * TimeUnit::Second;
                     // Find the position of the target at the corrected epoch.
                     let tgt_ssb = self
-                        .translate(target_id, SSB_ICRS, epoch_lt, compute_velocity, None)
+                        .translate(
+                            target_id,
+                            SSB_ICRS,
+                            epoch_lt,
+                            compute_velocity || ab_corr.stellar,
+                            None,
+                        )
                         .map_err(|e| EphemerisError::LightTimeCorrection {
                             epoch,
                             epoch_lt,
