@@ -166,6 +166,26 @@ pub fn convert_tpc_items(
 ) -> Result<PlanetaryDataSet, DataSetError> {
     let mut dataset = PlanetaryDataSet::default();
 
+    // The orientation of a planet or satellite reads the nutation and precession
+    // angles of its system (`object_id / 100`). A system whose bodies have no
+    // periodic terms, like Pluto's, defines nothing in the TPC, so add an empty
+    // entry for it. It gets the system's gravity data below, like any other entry.
+    let missing_systems: Vec<i32> = planetary_data
+        .keys()
+        .filter(|&&id| (101..1000).contains(&id) && ![MERCURY, VENUS].contains(&id))
+        .map(|&id| id / 100)
+        .filter(|system_id| !planetary_data.contains_key(system_id))
+        .collect();
+    for system_id in missing_systems {
+        planetary_data.insert(
+            system_id,
+            TPCItem {
+                body_id: Some(system_id),
+                ..Default::default()
+            },
+        );
+    }
+
     for (key, value) in gravity_data {
         if let Some(planet_data) = planetary_data.get_mut(&key) {
             for (gk, gv) in value.data {
