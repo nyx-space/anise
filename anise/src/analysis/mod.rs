@@ -518,7 +518,7 @@ mod ut_analysis {
         // Test that we correctly computed the norm of the cross product
         assert_eq!(
             last_row["Hmag (km)"],
-            last_row["|Radius(Earth ICRS -> Moon ICRS) ⨯ Velocity(Earth ICRS -> Moon ICRS)|"]
+            last_row["|Radius(Earth seen from Moon ICRS) ⨯ Velocity(Earth seen from Moon ICRS)|"]
         );
 
         assert!(
