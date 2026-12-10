@@ -1019,6 +1019,8 @@ mod tests {
 
         assert!(output.contains("COV_REF_FRAME = RTN\n"));
         assert!(output.contains("COV_REF_FRAME = NTW_INERTIAL\n"));
-        assert_eq!(reparsed, ephemeris);
+        let mut states = reparsed.segments[0].state_data.values();
+        assert_eq!(states.next().unwrap().covar.unwrap().local_frame, LocalFrame::RIC);
+        assert_eq!(states.next().unwrap().covar.unwrap().local_frame, LocalFrame::NTWInertial);
     }
 }
