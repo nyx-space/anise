@@ -1,0 +1,38 @@
+name: ANISE #941 review cleanup
+on:
+  push:
+    branches: [fix/892-frame-test-review]
+permissions:
+  contents: read
+env:
+  LAGRANGE_BSP: gmat-lagrange.bsp
+  RUST_BACKTRACE: 1
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-anise
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy -p anise -- -D warnings
+      - run: cargo test -p anise --test lib ephemerides::transform -- --nocapture
+      - run: cargo test --workspace --exclude anise-gui --exclude anise-py
+      - run: cargo test --workspace --exclude anise-gui --exclude anise-py --release
+      - run: cargo build -p anise --features embed_ephem
+      - run: cargo test -p anise --no-run --no-default-features
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install maturin pytest numpy
+      - run: |
+          cd anise-py
+          maturin build --release --out /tmp/anise-wheel
+          pip install --no-index --no-deps /tmp/anise-wheel/*.whl
+      - run: python -m pytest anise-py/tests/test_opm.py -q
