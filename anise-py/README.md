@@ -92,17 +92,20 @@ graph TD
 
 ## Tutorials
 
-- [01 - Querying SPK files](./tutorials/Tutorial%2001%20-%20Querying%20SPK%20files.ipynb)
-- [02 - Loading remote and local files (MetaAlmanac)](./tutorials/Tutorial%2002%20-%20Loading%20remote%20SPICE%20and%20ANISE%20files%20(meta%20almanac).ipynb)
-- [03 - Defining and working with the orbit structure](./tutorials/Tutorial%2003%20-%20Defining%20and%20working%20with%20the%20Orbit%20structure.ipynb)
-- [04 - Computing azimuth, elevation, and range data (AER)](./tutorials/Tutorial%2004%20-%20Computing%20Azimuth%20Elevation%20and%20Range%20data.ipynb)
-- [05 - Using frame kernels and text planetary kernels](./tutorials/Tutorial%2005%20-%20Using%20frame%20kernels%20and%20text%20planetary%20kernels.ipynb)
-- [06 - Sun probe Earth angle](./tutorials/Tutorial%2006%20-%20Sun%20probe%20Earth%20angle.ipynb)
-- [07 - Analysis](./tutorials/Tutorial%2007%20-%20Analysis.ipynb)
-- [08 - OEM and Covariance](./tutorials/Tutorial%2008%20-%20OEM%20and%20Covariance.ipynb)
+The tutorials are designed for flight dynamics and astrodynamics engineers using Python and progress from core ephemeris queries to mission-ready analysis, covariance interpolation, and instrument pointing:
+
+- [01 - Ephemerides, Time Scales, and High-Speed Queries](./tutorials/Tutorial%2001%20-%20Ephemerides,%20Time%20Scales,%20and%20High-Speed%20Queries.ipynb) — `Almanac`, `Epoch`/`Duration`/`TimeSeries`, aberration modes, parallel `state_of_many`, and side-by-side DE421 vs DE440s comparison.
+- [02 - Reproducible Kernel Management with MetaAlmanac](./tutorials/Tutorial%2002%20-%20Reproducible%20Kernel%20Management%20with%20MetaAlmanac.ipynb) — OPS reproducibility with `MetaAlmanac.latest()`, checksummed Dhall manifests, and in-place `spk_swap` hot-swapping.
+- [03 - Orbits, Orbital Elements, and Relative Motion](./tutorials/Tutorial%2003%20-%20Orbits,%20Orbital%20Elements,%20and%20Relative%20Motion.ipynb) — `Orbit` constructors, Equinoctial & Brouwer-Lyddane mean-short elements, interplanetary B-Plane targeting, and 6×6 RIC/VNC/TNW relative states with transport theorem.
+- [04 - Ground Stations, Terrain Masks, and Pass Visibility](./tutorials/Tutorial%2004%20-%20Ground%20Stations,%20Terrain%20Masks,%20and%20Pass%20Visibility.ipynb) — `Location`, `TerrainMask`, `.lka` kernels, lunar farside occultation, `report_visibility_arcs`, and polar skyplots.
+- [05 - Reference Frames, Custom Kernels, and High-Fidelity Rotations](./tutorials/Tutorial%2005%20-%20Reference%20Frames,%20Custom%20Kernels,%20and%20High-Fidelity%20Rotations.ipynb) — `rotate`, `DynamicFrame` (`MOD`/`TOD`/`TEME`), `ITRF93` vs `IAU_EARTH`, Lunar `MOON_PA`/`MOON_ME`, `convert_tpc`/`convert_fk`, and `.ska` spacecraft kernels.
+- [06 - Lighting Geometry, Eclipses, and Solar Beta Angle](./tutorials/Tutorial%2006%20-%20Lighting%20Geometry,%20Eclipses,%20and%20Solar%20Beta%20Angle.ipynb) — Solar Beta angle seasons, parallel `solar_eclipsing_many`, 3-body `occultation`, and `sun_angle_deg` illumination cross-checks.
+- [07 - Analysis Engine, Events, and Multi-Constraint Windows](./tutorials/Tutorial%2007%20-%20Analysis%20Engine,%20Events,%20and%20Multi-Constraint%20Windows.ipynb) — `ReportScalars`, custom `VectorExpr`/`OrthogonalFrame`, S-Expression serialization, sub-second `report_events`/`report_event_arcs`, and `find_arc_intersections`.
+- [08 - CCSDS OEM, OPM, STK Ephemerides, and Covariance Interpolation](./tutorials/Tutorial%2008%20-%20CCSDS%20OEM,%20OPM,%20STK%20Ephemerides,%20and%20Covariance%20Interpolation.ipynb) — CCSDS OEM/OPM & Ansys STK `.e` ingestion, Log-Euclidean covariance interpolation, `sigma_for` orbital element uncertainties, and SPICE BSP export.
+- [09 - Attitude, Frame-Safe Rotations, and Instrument FOV Geometry](./tutorials/Tutorial%2009%20-%20Attitude,%20Frame-Safe%20Rotations,%20and%20Instrument%20FOV%20Geometry.ipynb) — Frame-checked `DCM`/`Quaternion`, TRIAD `from_align_and_clock`, `Instrument` mounting/lever arms, continuous `fov_margin_deg`, and planetary surface `footprint` swaths.
 
 
-*Note: The tutorials can be viewed in read-only form on [the Github repo](https://github.com/nyx-space/anise/tree/master/anise-py/tutorials).*
+*Note: The tutorials can be viewed with rendered plots directly on [the GitHub repo](https://github.com/nyx-space/anise/tree/master/anise-py/tutorials).*
 
 ## Usage
 
@@ -127,11 +130,11 @@ from pathlib import Path
 # Note: Almanac functions are immutable; they return a NEW Almanac instance.
 data_path = Path("../data")
 almanac = Almanac(str(data_path.joinpath("de440s.bsp")))
-almanac = almanac.load(str(data_path.joinpath("pck08.pca")))
+almanac = almanac.load(str(data_path.joinpath("pck11.pca")))
 
 # Access Frame properties directly
-eme2k = almanac.frame_info(Frames.EME2000)
-print(f"Earth GM: {eme2k.mu_km3_s2()} km³/s²")
+gcrf = almanac.frame_info(Frames.GCRF)
+print(f"Earth GM: {gcrf.mu_km3_s2()} km³/s²")
 
 # Define an Orbit state
 epoch = Epoch("2021-10-29 12:34:56 TDB")
@@ -143,54 +146,56 @@ orig_state = Orbit.from_keplerian(
     314.19,     # Arg Peri (deg)
     99.887_7,   # True Anomaly (deg)
     epoch,
-    eme2k,
+    gcrf,
 )
 
-# Transform to a new frame (e.g., Earth Fixed / ITRF)
-# Note: If high-precision Earth orientation files (BPC) aren't loaded,
-# this uses the IAU approximation.
-state_itrf93 = almanac.transform_to(orig_state, Frames.IAU_EARTH_FRAME)
+# Transform to a new frame (e.g., Earth Fixed)
+# Note: Load a high-precision Earth BPC kernel to transform into Frames.EARTH_ITRF93.
+state_iau_earth = almanac.transform_to(orig_state, Frames.IAU_EARTH_FRAME)
 
-print(f"Lat: {state_itrf93.latitude_deg():.4f} deg")
-print(f"Lon: {state_itrf93.longitude_deg():.4f} deg")
-print(f"Alt: {state_itrf93.height_km():.4f} km")
+print(f"Lat: {state_iau_earth.latitude_deg():.4f} deg")
+print(f"Lon: {state_iau_earth.longitude_deg():.4f} deg")
+print(f"Alt: {state_iau_earth.height_km():.4f} km")
 ```
 
-### 2. Analysis & Event Finding
+### 2. Analysis Engine & Event Finding
 
-ANISE allows you to build declarative expressions for scalars and vectors. These are optimized in Rust and can be used to generate reports or find events (like eclipses) efficiently. These calculations are **500x** faster than Ansys STK.
+ANISE's Analysis Engine allows you to build declarative expressions for scalars and vectors. These are evaluated in parallel and can be used to generate reports or find events (like eclipses) efficiently — **500x** faster than Ansys STK.
 
 ```python
 import anise.analysis as analysis
 from anise import Almanac
-from anise.constants import Frames, Orientations
-from anise.astro improt Frame
-from anise.time import Epoch, Unit
+from anise.constants import Frames
+from anise.time import Epoch, TimeSeries, Unit
 
-# Define the state we want to analyze (e.g., LRO orbiting the Moon)
+# Define the state we want to analyze (e.g., LRO orbiting the Moon; NAIF ID -85)
 lro_state = analysis.StateSpec(
-    target_frame=analysis.FrameSpec.Loaded(Frame(-85, Orientations.J2000)),  # -85 is the LRO ID
-    observer_frame=analysis.FrameSpec.Loaded(Frames.MOON_J2000),
+    target_id=-85,
+    observer_frame=analysis.FrameSpec.Loaded(Frames.MOON_ICRS),
     ab_corr=None,
 )
 
-# 1. Define an Event: Find when the Sun sets (elevation < 0) as seen by LRO
+# 1. Define an Event: Find when nadir is in darkness (Sun angle < 90 deg) as seen by LRO
 sun_set_event = analysis.Event(
-    analysis.ScalarExpr.SunAngle(observer_id=-85), # ID -85
-    analysis.Condition.LessThan(90.0), # Angle > 90 deg means sun is behind horizon
-    Unit.Second * 0.5, # Precision (Units handled automatically)
+    analysis.ScalarExpr.SunAngle(observer_id=-85),
+    analysis.Condition.LessThan(90.0),
+    Unit.Second * 0.5,
     ab_corr=None,
 )
 
-# 2. Define a Report: Calculate altitude and beta angle over time
+# 2. Define a Report: Calculate orbital radius and Solar Beta angle over time
 report_spec = analysis.ReportScalars([
     (analysis.ScalarExpr.Norm(analysis.VectorExpr.Radius(lro_state)), "Dist (km)"),
     (analysis.ScalarExpr.BetaAngle(), "Beta (deg)"),
 ], lro_state)
 
 # Load data and execute
-almanac = Almanac("../data/de440s.bsp").load("../data/lro.bsp")
-start = Epoch("2025-01-01 12:00:00 UTC")
+almanac = (
+    Almanac("../data/de440s.bsp")
+    .load("../data/pck11.pca")
+    .load("../data/lro.bsp")
+)
+start = Epoch("2024-01-01 12:00:00 UTC")
 end = start + Unit.Day * 1
 
 # Find all sunset intervals
@@ -198,10 +203,9 @@ sunset_arcs = almanac.report_event_arcs(lro_state, sun_set_event, start, end)
 print(f"Found {len(sunset_arcs)} sunset intervals.")
 
 # Generate data for the report
-from anise.time import TimeSeries
 series = TimeSeries(start, end, Unit.Minute * 10, inclusive=True)
 data = almanac.report_scalars(report_spec, series)
-# 'data' is a dictionary keyed by epoch strings, ready for pandas/plotting
+# 'data' is a dictionary keyed by epoch strings, ready for Polars/Pandas/Matplotlib
 ```
 
 ### 3. Ground Stations
@@ -209,19 +213,20 @@ data = almanac.report_scalars(report_spec, series)
 You can create and save Location Kernels (`.lka`) containing ground station coordinates and terrain masks.
 
 ```python
-from anise.astro import Location, TerrainMask, FrameUid
+from anise.astro import Location, TerrainMask
+from anise.constants import Frames
 
-# Define a station with a visibility mask
-mask = [TerrainMask(0.0, 5.0), TerrainMask(35.0, 10.0)] # Azimuth, Min Elevation
+# Define a station (DSN Madrid DSS-65) with an azimuth-varying terrain mask
+mask = [TerrainMask(0.0, 5.0), TerrainMask(35.0, 10.0)]  # (Azimuth deg, Min Elevation deg)
 dss65 = Location(
-    40.427, 4.250, 0.834, # Lat, Lon, Height (km)
-    FrameUid(399, 399),   # On Earth
+    40.427, -4.250, 0.834,                 # Lat (deg), Lon (deg), Height (km)
+    Frames.IAU_EARTH_FRAME.to_frameuid(),  # On Earth
     mask,
-    terrain_mask_ignored=False
+    terrain_mask_ignored=False,
 )
 
 # Calculate visibility
-# (See tutorials for full implementation of visibility arcs)
+# (See Tutorial 04 and Tutorial 07 for full visibility arc and multi-constraint examples)
 ```
 
 ## Development

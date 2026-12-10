@@ -4,6 +4,7 @@ from anise import analysis
 from anise import rotation
 from anise import time
 import numpy
+import time
 import typing
 
 @typing.final
@@ -834,6 +835,10 @@ class Frame:
     @staticmethod
     def from_frameuid(frameuid: typing.Any) -> Frame:
         """Creates a Frame from a FrameUid"""
+
+    def ids_match(self, other: Frame) -> bool:
+        """Returns true if the orientation origin and ephemeris ID are both equal to the provided frame.
+        This does NOT check if the frames are frozen at the same epoch"""
 
     def is_celestial(self) -> bool:
         """Returns whether this is a celestial frame"""

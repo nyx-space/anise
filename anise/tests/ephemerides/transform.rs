@@ -9,9 +9,9 @@
  */
 
 use anise::astro::{AzElRange, Occultation};
-use anise::constants::celestial_objects::{EARTH, VENUS};
+use anise::constants::celestial_objects::{EARTH, SUN, VENUS};
 use anise::constants::frames::{
-    EARTH_ICRS, EARTH_ITRF93, IAU_EARTH_FRAME, IAU_MOON_FRAME, MOON_ICRS, SUN_ICRS, VENUS_ICRS,
+    EARTH_ICRS, EARTH_ITRF93, IAU_EARTH_FRAME, IAU_MOON_FRAME, MOON_ICRS, SUN_ICRS,
 };
 use anise::constants::orientations::ITRF93;
 use anise::math::Vector3;
@@ -67,7 +67,7 @@ fn de440s_transform_verif_venus2emb() {
     let epoch = Epoch::from_gregorian_utc_at_midnight(2020, 2, 7);
 
     let state = almanac
-        .transform(VENUS_ICRS, EARTH_ITRF93, epoch, Aberration::NONE)
+        .state_of(VENUS, EARTH_ITRF93, epoch, Aberration::NONE)
         .unwrap();
 
     let (spice_state, _) = spice::spkezr("VENUS", epoch.to_et_seconds(), "ITRF93", "NONE", "EARTH");
@@ -97,7 +97,7 @@ fn de440s_transform_verif_venus2emb() {
     );
 
     let state_rtn = almanac
-        .transform(EARTH_ICRS, Frame::new(VENUS, ITRF93), epoch, None)
+        .state_of(EARTH, Frame::new(VENUS, ITRF93), epoch, None)
         .unwrap();
 
     println!("state = {state}");
@@ -194,7 +194,7 @@ fn spice_verif_iau_moon(almanac: Almanac) {
         .unwrap();
 
     // We know from the other tests that the Moon IAU rotation is the same in ANISE and SPICE.
-    // However, when queried using the `transform` function in ANISE v0.2.1, there is a difference.
+    // However, when queried using the `state_of` function in ANISE v0.2.1, there is a difference.
     let spice_iau_moon = Orbit::new(
         8.52638439e+02,
         1.47158517e+03,
@@ -225,7 +225,6 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
     let almanac = almanac.load(spk_path).unwrap();
 
     const LRO_ID: i32 = -85;
-    let lro_frame = Frame::from_ephem_icrs(LRO_ID);
 
     // Load into SPICE
     spice::furnsh(spk_path);
@@ -237,12 +236,12 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
     let gh346_epoch = Epoch::from_gregorian_utc_at_midnight(2023, 12, 15);
     assert!(
         almanac
-            .common_ephemeris_path(lro_frame, SUN_ICRS, gh346_epoch.to_et_seconds())
+            .common_ephemeris_path(LRO_ID, SUN, gh346_epoch.to_et_seconds())
             .is_ok()
     );
     assert!(
         almanac
-            .transform(lro_frame, SUN_ICRS, gh346_epoch, None)
+            .state_of(LRO_ID, SUN_ICRS, gh346_epoch, None)
             .is_ok()
     );
 
@@ -250,7 +249,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
 
     // First, let's test that the common ephemeris path is correct
     let (node_count, path, common_node) = almanac
-        .common_ephemeris_path(lro_frame, SUN_ICRS, epoch.to_et_seconds())
+        .common_ephemeris_path(LRO_ID, SUN, epoch.to_et_seconds())
         .unwrap();
 
     assert_eq!(common_node, 0, "common node should be the SSB");
@@ -280,7 +279,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
         SUN_ICRS,
     );
 
-    let anise_lro_state = almanac.transform(lro_frame, SUN_ICRS, epoch, None).unwrap();
+    let anise_lro_state = almanac.state_of(LRO_ID, SUN_ICRS, epoch, None).unwrap();
 
     println!("== VALIDATION==\nANISE\n{anise_lro_state}\nSPICE\n{spice_lro_state}");
     let rss_pos_km = anise_lro_state.rss_radius_km(&spice_lro_state).unwrap();
@@ -294,9 +293,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
     // Compute the line of sight via the AER computation throughout a full orbit.
 
     // Grab the orbital period in the Moon frame
-    let lro_state = almanac
-        .transform(lro_frame, MOON_ICRS, epoch, None)
-        .unwrap();
+    let lro_state = almanac.state_of(LRO_ID, MOON_ICRS, epoch, None).unwrap();
 
     // Build the Madrid DSN gound station
     let latitude_deg = 40.427_222;
@@ -338,9 +335,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
             Orbit::try_latlongalt(latitude_deg, longitude_deg, height_km, epoch, iau_earth)
                 .unwrap();
 
-        let rx_lro = almanac
-            .transform(lro_frame, MOON_ICRS, epoch, None)
-            .unwrap();
+        let rx_lro = almanac.state_of(LRO_ID, MOON_ICRS, epoch, None).unwrap();
 
         let aer = almanac
             .azimuth_elevation_range_sez(rx_lro, tx_madrid, Some(IAU_MOON_FRAME), None)
@@ -375,7 +370,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
         // Make sure to print the LRO in the Moon TOD frame.
         // This also checks that the rotation done in the occultation function is performed correctly.
         let rx_lro = almanac
-            .transform(lro_frame, IAU_MOON_FRAME, epoch, None)
+            .state_of(LRO_ID, IAU_MOON_FRAME, epoch, None)
             .unwrap();
 
         // Compute the solar eclipsing
@@ -426,7 +421,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
                 );
                 printed_umbra = true;
             }
-            let sun = almanac.transform(SUN_ICRS, MOON_ICRS, epoch, None).unwrap();
+            let sun = almanac.state_of(SUN, MOON_ICRS, epoch, None).unwrap();
             let obstructed = almanac
                 .line_of_sight_obstructed(rx_lro, sun, MOON_ICRS, None)
                 .unwrap();

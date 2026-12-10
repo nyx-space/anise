@@ -17,6 +17,22 @@ pub fn lagrange_eval(
     ys: &[f64],
     x_eval: f64,
 ) -> Result<(f64, f64), InterpolationError> {
+    lagrange_eval_inner::<true>(xs, ys, x_eval)
+}
+
+pub fn lagrange_eval_no_deriv(
+    xs: &[f64],
+    ys: &[f64],
+    x_eval: f64,
+) -> Result<f64, InterpolationError> {
+    lagrange_eval_inner::<false>(xs, ys, x_eval).map(|(f, _df)| f)
+}
+
+pub fn lagrange_eval_inner<const COMPUTE_DERIV: bool>(
+    xs: &[f64],
+    ys: &[f64],
+    x_eval: f64,
+) -> Result<(f64, f64), InterpolationError> {
     if xs.len() != ys.len() {
         return Err(InterpolationError::CorruptedData {
             what: "lengths of abscissas (xs), ordinates (ys), and first derivatives (ydots) differ",
@@ -60,8 +76,11 @@ pub fn lagrange_eval(
 
             work[i] = ((x_eval - xij) * work_i + (xi - x_eval) * work_ip1) / denom;
 
-            let deriv = (work_i - work_ip1) / denom;
-            dwork[i] = ((x_eval - xij) * dwork[i] + (xi - x_eval) * dwork[i + 1]) / denom + deriv;
+            if COMPUTE_DERIV {
+                let deriv = (work_i - work_ip1) / denom;
+                dwork[i] =
+                    ((x_eval - xij) * dwork[i] + (xi - x_eval) * dwork[i + 1]) / denom + deriv;
+            }
         }
     }
 

@@ -26,6 +26,7 @@ use crate::{
 use hifitime::{Epoch, TimeScale, TimeSeries};
 use ndarray::Array1;
 use numpy::PyArray1;
+use pyo3::exceptions::PyDeprecationWarning;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
 use rayon::prelude::*;
@@ -532,13 +533,23 @@ impl Almanac {
         epoch,
         ab_corr=None,
     ))]
+    #[allow(deprecated)]
     fn py_transform(
         &self,
+        py: Python,
         target_frame: Frame,
         observer_frame: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
+        let warning_type = py.get_type::<PyDeprecationWarning>();
+        PyErr::warn(
+            py,
+            &warning_type,
+            c"`transform` is deprecated, use state_of instead.",
+            1,
+        )
+        .map_err(|e| AlmanacError::PythonInternal { err: e.to_string() })?;
         self.transform(target_frame, observer_frame, epoch, ab_corr)
     }
 
@@ -560,6 +571,7 @@ impl Almanac {
         ab_corr=None,
         suppress_error=None,
     ))]
+    #[allow(deprecated)]
     fn py_transform_many(
         &self,
         py: Python,
@@ -570,6 +582,18 @@ impl Almanac {
         suppress_error: Option<bool>,
     ) -> Vec<CartesianState> {
         let suppress_error = suppress_error.unwrap_or_default();
+
+        let warning_type = py.get_type::<PyDeprecationWarning>();
+        if let Err(e) = PyErr::warn(
+            py,
+            &warning_type,
+            c"`transform_many` is deprecated, use state_of_many instead.",
+            1,
+        ) && !suppress_error
+        {
+            eprintln!("{e}")
+        }
+
         py.detach(|| {
             let mut states = time_series
                 .par_bridge()
@@ -663,25 +687,76 @@ impl Almanac {
     /// # Note
     /// The units will be those of the underlying ephemeris data (typically km and km/s)
     ///
-    /// :type object_id: int
-    /// :type observer: Frame
+    /// :type target_id: int
+    /// :type observer_frame: Frame
     /// :type epoch: Epoch
     /// :type ab_corr: Aberration, optional
     /// :rtype: Orbit
     #[pyo3(name = "state_of", signature=(
-        object_id,
-        observer,
+        target_id,
+        observer_frame,
         epoch,
         ab_corr=None,
     ))]
     fn py_state_of(
         &self,
-        object_id: NaifId,
-        observer: Frame,
+        target_id: NaifId,
+        observer_frame: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        self.state_of(object_id, observer, epoch, ab_corr)
+        self.state_of(target_id, observer_frame, epoch, ab_corr)
+    }
+
+    /// Returns a chronologically sorted list of the Cartesian states that transform the `from_frame` to the `to_frame` for each epoch of the time series, computed in parallel under the hood.
+    /// Note: if any transformation fails, the error will be printed to the stderr.
+    ///
+    /// Refer to [transform] for details.
+    ///
+    /// :type target_frame: int
+    /// :type observer: Frame
+    /// :type time_series: TimeSeries
+    /// :type ab_corr: Aberration, optional
+    /// :type suppress_error: bool, optional
+    /// :rtype: typing.List[Orbit]
+    #[pyo3(name = "state_of_many", signature=(
+        target_id,
+        observer,
+        time_series,
+        ab_corr=None,
+        suppress_error=None,
+    ))]
+    #[allow(deprecated)]
+    fn py_state_of_many(
+        &self,
+        py: Python,
+        target_id: NaifId,
+        observer: Frame,
+        time_series: TimeSeries,
+        ab_corr: Option<Aberration>,
+        suppress_error: Option<bool>,
+    ) -> Vec<CartesianState> {
+        let suppress_error = suppress_error.unwrap_or_default();
+
+        py.detach(|| {
+            let mut states = time_series
+                .par_bridge()
+                .filter_map(|epoch| {
+                    self.state_of(target_id, observer, epoch, ab_corr)
+                        .map_or_else(
+                            |e| {
+                                if !suppress_error {
+                                    eprintln!("{e}");
+                                }
+                                None
+                            },
+                            Some,
+                        )
+                })
+                .collect::<Vec<CartesianState>>();
+            states.sort_by_key(|state| state.epoch);
+            states
+        })
     }
 
     /// Alias fo SPICE's `spkezr` where the inputs must be the NAIF IDs of the objects and frames with the caveat that the aberration is moved to the last positional argument.
@@ -708,85 +783,6 @@ impl Almanac {
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
         self.spk_ezr(target, epoch, frame, observer, ab_corr)
-    }
-
-    /// Returns the Cartesian state of the target frame as seen from the observer frame at the provided epoch, and optionally given the aberration correction.
-    ///
-    /// # SPICE Compatibility
-    /// This function is the SPICE equivalent of spkezr: `spkezr(TARGET_ID, EPOCH_TDB_S, ORIENTATION_ID, ABERRATION, OBSERVER_ID)`
-    /// In ANISE, the TARGET_ID and ORIENTATION are provided in the first argument (TARGET_FRAME), as that frame includes BOTH
-    /// the target ID and the orientation of that target. The EPOCH_TDB_S is the epoch in the TDB time system, which is computed
-    /// in ANISE using Hifitime. THe ABERRATION is computed by providing the optional Aberration flag. Finally, the OBSERVER
-    /// argument is replaced by OBSERVER_FRAME: if the OBSERVER_FRAME argument has the same orientation as the TARGET_FRAME, then this call
-    /// will return exactly the same data as the spkerz SPICE call.
-    ///
-    /// # Warning
-    /// This function only performs the translation and no rotation whatsoever. Use the `transform` function instead to include rotations.
-    ///
-    /// # Note
-    /// This function performs a recursion of no more than twice the [MAX_TREE_DEPTH].
-    ///
-    /// :type target_frame: Frame
-    /// :type observer_frame: Frame
-    /// :type epoch: Epoch
-    /// :type ab_corr: Aberration, optional
-    /// :rtype: Orbit
-    #[pyo3(name = "translate", signature=(
-        target_frame,
-        observer_frame,
-        epoch,
-        ab_corr=None,
-    ))]
-    fn py_translate(
-        &self,
-        target_frame: Frame,
-        observer_frame: Frame,
-        epoch: Epoch,
-        ab_corr: Option<Aberration>,
-    ) -> Result<CartesianState, EphemerisError> {
-        self.translate(target_frame, observer_frame, epoch, ab_corr)
-    }
-
-    /// Returns the geometric position vector, velocity vector, and acceleration vector needed to translate the `from_frame` to the `to_frame`, where the distance is in km, the velocity in km/s, and the acceleration in km/s^2.
-    ///
-    /// :type target_frame: Frame
-    /// :type observer_frame: Frame
-    /// :type epoch: Epoch
-    /// :rtype: Orbit
-    #[pyo3(name = "translate_geometric", signature=(
-        target_frame,
-        observer_frame,
-        epoch,
-    ))]
-    fn py_translate_geometric(
-        &self,
-        target_frame: Frame,
-        observer_frame: Frame,
-        epoch: Epoch,
-    ) -> Result<CartesianState, EphemerisError> {
-        self.translate_geometric(target_frame, observer_frame, epoch)
-    }
-
-    /// Translates the provided Cartesian state into the requested observer frame
-    ///
-    /// **WARNING:** This function only performs the translation and no rotation _whatsoever_. Use the `transform_to` function instead to include rotations.
-    ///
-    /// :type state: Orbit
-    /// :type observer_frame: Frame
-    /// :type ab_corr: Aberration, optional
-    /// :rtype: Orbit
-    #[pyo3(name = "translate_to", signature=(
-        state,
-        observer_frame,
-        ab_corr=None,
-    ))]
-    pub fn py_translate_to(
-        &self,
-        state: CartesianState,
-        observer_frame: Frame,
-        ab_corr: Option<Aberration>,
-    ) -> Result<CartesianState, EphemerisError> {
-        self.translate_to(state, observer_frame, ab_corr)
     }
 
     /// Returns the 6x6 DCM needed to rotation the `from_frame` to the `to_frame`.

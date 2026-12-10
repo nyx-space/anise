@@ -102,7 +102,8 @@ impl Almanac {
                             .context(BPCSnafu {
                                 action: "fetching data for interpolation",
                             })?;
-                        data.evaluate(epoch.to_et_seconds(), summary)
+                        // We always evaluate the DCM derivative
+                        data.evaluate(epoch.to_et_seconds(), summary, true)
                             .context(OrientationInterpolationSnafu)?
                     }
                     dtype => {
