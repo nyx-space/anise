@@ -88,6 +88,8 @@ impl Encode for Metadata {
 }
 
 impl<'a> Decode<'a> for Metadata {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let anise_version = decoder.decode()?;
         let dataset_type = decoder.decode()?;

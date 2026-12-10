@@ -540,6 +540,8 @@ impl Encode for Frame {
 }
 
 impl<'a> Decode<'a> for Frame {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let ephemeris_id: NaifId = decoder.decode()?;
         let orientation_id: NaifId = decoder.decode()?;

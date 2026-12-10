@@ -546,6 +546,8 @@ impl Encode for CartesianState {
 }
 
 impl<'a> Decode<'a> for CartesianState {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let x_km: f64 = decoder.decode()?;
         let y_km: f64 = decoder.decode()?;

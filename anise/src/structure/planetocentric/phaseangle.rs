@@ -76,13 +76,19 @@ impl<const N: usize> Encode for PhaseAngle<N> {
 }
 
 impl<'a, const N: usize> Decode<'a> for PhaseAngle<N> {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             offset_deg: decoder.decode()?,
             rate_deg: decoder.decode()?,
             accel_deg: decoder.decode()?,
             coeffs_count: decoder.decode()?,
-            coeffs: decoder.decode()?,
+            coeffs: Vec::<f64>::decode(decoder)?.try_into().map_err(|_| {
+                der::ErrorKind::Length {
+                    tag: der::Tag::Sequence,
+                }
+            })?,
         })
     }
 }

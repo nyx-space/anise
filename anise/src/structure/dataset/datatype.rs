@@ -53,6 +53,8 @@ impl Encode for DataSetType {
 }
 
 impl<'a> Decode<'a> for DataSetType {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let asu8: u8 = decoder.decode()?;
         DataSetType::try_from(asu8).map_err(|_| {

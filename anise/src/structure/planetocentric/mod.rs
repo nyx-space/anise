@@ -354,6 +354,8 @@ impl Encode for PlanetaryData {
 }
 
 impl<'a> Decode<'a> for PlanetaryData {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let object_id: NaifId = decoder.decode()?;
         let parent_id: NaifId = decoder.decode()?;
@@ -401,7 +403,11 @@ impl<'a> Decode<'a> for PlanetaryData {
             prime_meridian,
             long_axis,
             num_nut_prec_angles: decoder.decode()?,
-            nut_prec_angles: decoder.decode()?,
+            nut_prec_angles: Vec::<PhaseAngle<0>>::decode(decoder)?
+                .try_into()
+                .map_err(|_| der::ErrorKind::Length {
+                    tag: der::Tag::Sequence,
+                })?,
         })
     }
 }

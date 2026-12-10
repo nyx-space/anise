@@ -17,6 +17,7 @@ mod frames;
 #[cfg(feature = "analysis")]
 mod instrument;
 mod orientations;
+mod structure;
 
 /// Single query for timing purposes
 #[test]

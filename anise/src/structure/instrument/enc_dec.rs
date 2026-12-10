@@ -73,6 +73,8 @@ impl Encode for FovShape {
 }
 
 impl<'a> Decode<'a> for FovShape {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let variant: u8 = decoder.decode()?;
 
@@ -118,6 +120,8 @@ impl Encode for Instrument {
 }
 
 impl<'a> Decode<'a> for Instrument {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let q_to_i = decoder.decode()?;
         let x = decoder.decode()?;

@@ -157,6 +157,8 @@ impl Encode for Mass {
 }
 
 impl<'a> Decode<'a> for Mass {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             dry_mass_kg: decoder.decode()?,
