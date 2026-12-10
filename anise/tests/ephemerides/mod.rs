@@ -14,6 +14,3 @@ mod transform;
 mod translation;
 #[cfg(feature = "validation")]
 mod validation;
-
-#[cfg(feature = "analysis")]
-mod local_frames;
