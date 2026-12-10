@@ -1002,4 +1002,23 @@ mod tests {
             "each inertial covariance must use its segment's exported reference frame"
         );
     }
+
+    #[test]
+    fn oem_local_frames() {
+        let mut ephemeris =
+            Ephemeris::from_ccsds_oem_file("../data/tests/ccsds/oem/JPL_MGS_cov.oem").unwrap();
+        let mut states = ephemeris.segments[0].state_data.values_mut();
+        states.next().unwrap().covar.as_mut().unwrap().local_frame = LocalFrame::RIC;
+        states.next().unwrap().covar.as_mut().unwrap().local_frame = LocalFrame::NTWInertial;
+
+        let path = std::env::temp_dir().join(format!("anise-local-frames-{}.oem", std::process::id()));
+        ephemeris.write_ccsds_oem(&path, None, None).unwrap();
+        let output = std::fs::read_to_string(&path).unwrap();
+        let reparsed = Ephemeris::from_ccsds_oem_file(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+
+        assert!(output.contains("COV_REF_FRAME = RTN\n"));
+        assert!(output.contains("COV_REF_FRAME = NTW_INERTIAL\n"));
+        assert_eq!(reparsed, ephemeris);
+    }
 }
