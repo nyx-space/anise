@@ -85,6 +85,26 @@ pub fn rotate_vector(a: &Vector3, axis: &Vector3, theta_rad: f64) -> Vector3 {
         + k_hat.scale(k_hat.dot(a) * (1.0 - theta_rad.cos()))
 }
 
+/// Returns a unit vector, or an error if the direction is undefined.
+#[cfg(feature = "analysis")]
+pub(crate) fn unit_vector(
+    axis: Vector3,
+    action: &'static str,
+) -> crate::astro::PhysicsResult<Vector3> {
+    use crate::errors::{MathError, PhysicsError};
+
+    let norm = axis.norm();
+    if !norm.is_finite() || norm <= f64::EPSILON {
+        return Err(PhysicsError::AppliedMath {
+            source: MathError::DomainError {
+                value: norm,
+                msg: action,
+            },
+        });
+    }
+    Ok(axis / norm)
+}
+
 #[cfg(test)]
 mod math_ut {
     use super::{Vector3, rotate_vector};
