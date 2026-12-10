@@ -76,7 +76,6 @@ impl LocalFrame {
     pub(crate) fn ccsds_token(self) -> String {
         match self {
             Self::RIC | Self::RCN => "RTN".to_string(),
-            Self::TNW => "TNW".to_string(),
             _ => self.to_string(),
         }
     }
@@ -138,6 +137,10 @@ impl core::str::FromStr for LocalFrame {
 #[cfg(feature = "python")]
 #[pymethods]
 impl LocalFrame {
+    /// Parses a local frame name.
+    ///
+    /// :type value: str
+    /// :rtype: LocalFrame
     #[staticmethod]
     fn from_name(value: &str) -> PyResult<Self> {
         value
