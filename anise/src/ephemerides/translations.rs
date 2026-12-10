@@ -153,9 +153,9 @@ impl Almanac {
                             // Rotating "up" reduces the number of rotations because the leaves _might_ be in non ICRS but the DE files always are.
                             let prev_state = self
                                 .rotate_state_to(
-                                    pos_fwrd,
-                                    vel_fwrd,
-                                    frame_fwrd,
+                                    pos_bwrd,
+                                    vel_bwrd,
+                                    frame_bwrd,
                                     cur_frame_bwrd,
                                     epoch,
                                 )
@@ -164,8 +164,8 @@ impl Almanac {
                                     to: FrameUid::from(cur_frame_bwrd),
                                     epoch,
                                 })?;
-                            pos_fwrd = prev_state.radius_km;
-                            vel_fwrd = prev_state.velocity_km_s;
+                            pos_bwrd = prev_state.radius_km;
+                            vel_bwrd = prev_state.velocity_km_s;
                         }
 
                         pos_bwrd += cur_pos_bwrd;
