@@ -655,20 +655,8 @@ impl Orbit {
             LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
             LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
             LocalFrame::TNW => self.dcm_from_tnw_to_inertial(),
-            LocalFrame::NTW | LocalFrame::LVLH => {
-                let mut dcm = self.dcm3x3_to_inertial(local_frame)?;
-                if let (Ok(pre), Ok(post)) = (
-                    self.at_epoch(self.epoch - Unit::Millisecond * 1),
-                    self.at_epoch(self.epoch + Unit::Millisecond * 1),
-                ) {
-                    dcm.rot_mat_dt = Some(
-                        500.0
-                            * (post.dcm3x3_to_inertial(local_frame)?.rot_mat
-                                - pre.dcm3x3_to_inertial(local_frame)?.rot_mat),
-                    );
-                }
-                Ok(dcm)
-            }
+            LocalFrame::NTW => self.dcm_from_ntw_to_inertial(),
+            LocalFrame::LVLH => self.dcm_from_lvlh_to_inertial(),
             _ => self.dcm3x3_to_inertial(local_frame),
         }
     }
@@ -697,6 +685,26 @@ impl Orbit {
         }
     }
 
+    /// Builds the NTW DCM including the rotating-frame transport term.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let mut dcm = self.dcm3x3_from_ntw_to_inertial()?;
+        if let (Ok(pre), Ok(post)) = (
+            self.at_epoch(self.epoch - Unit::Millisecond * 1),
+            self.at_epoch(self.epoch + Unit::Millisecond * 1),
+        ) {
+            dcm.rot_mat_dt = Some(
+                500.0
+                    * (post.dcm3x3_from_ntw_to_inertial()?.rot_mat
+                        - pre.dcm3x3_from_ntw_to_inertial()?.rot_mat),
+            );
+        }
+        Ok(dcm)
+    }
+
     /// Builds the DCM from NTW to the state's inertial frame.
     /// The state must be expressed in an inertial frame.
     ///
@@ -712,6 +720,26 @@ impl Orbit {
             from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
             to: self.frame.orientation_id,
         })
+    }
+
+    /// Builds the LVLH DCM including the rotating-frame transport term.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let mut dcm = self.dcm3x3_from_lvlh_to_inertial()?;
+        if let (Ok(pre), Ok(post)) = (
+            self.at_epoch(self.epoch - Unit::Millisecond * 1),
+            self.at_epoch(self.epoch + Unit::Millisecond * 1),
+        ) {
+            dcm.rot_mat_dt = Some(
+                500.0
+                    * (post.dcm3x3_from_lvlh_to_inertial()?.rot_mat
+                        - pre.dcm3x3_from_lvlh_to_inertial()?.rot_mat),
+            );
+        }
+        Ok(dcm)
     }
 
     /// Builds the DCM from LVLH to the state's inertial frame.
