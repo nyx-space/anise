@@ -500,7 +500,7 @@ fn cov_index(key: &str) -> Option<(usize, usize)> {
 /// Maps a CCSDS reference-frame token (covariance or maneuver) to an ANISE [LocalFrame], erroring
 /// on an unsupported token as the OEM parser does.
 fn local_frame_from_token(token: &str, lno: usize) -> Result<LocalFrame, EphemerisError> {
-    if token == "J2000" {
+    if matches!(token, "EME2000" | "ICRF" | "J2000") {
         return Ok(LocalFrame::Inertial);
     }
     token
