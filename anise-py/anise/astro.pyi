@@ -1357,6 +1357,22 @@ class Orbit:
 
         Note that the time is **not** returned in the vector."""
 
+    def dcm3x3_from_eqw_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from EQW to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
+    def dcm3x3_from_lvlh_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from LVLH to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
+    def dcm3x3_from_ntw_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from NTW to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
+    def dcm3x3_from_pqw_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from PQW to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
     def dcm3x3_from_rcn_to_inertial(self) -> rotation.DCM:
         """Builds the rotation matrix that rotates from this state's inertial frame to this state's RCN frame (radial, cross, normal)
 
@@ -1416,6 +1432,12 @@ class Orbit:
         2. Compute the cross product of these
         3. Build the DCM with these unit vectors
         4. Return the DCM structure."""
+
+    def dcm_from_lvlh_to_inertial(self) -> rotation.DCM:
+        """Builds the LVLH DCM including the rotating-frame transport term."""
+
+    def dcm_from_ntw_to_inertial(self) -> rotation.DCM:
+        """Builds the NTW DCM including the rotating-frame transport term."""
 
     def dcm_from_rcn_to_inertial(self) -> rotation.DCM:
         """Builds the rotation matrix that rotates from this state's inertial frame to this state's RCN frame (radial, cross, normal)
