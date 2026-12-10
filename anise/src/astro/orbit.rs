@@ -27,7 +27,7 @@ use crate::{
 };
 
 #[cfg(feature = "analysis")]
-use crate::ephemerides::ephemeris::LocalFrame;
+use crate::{ephemerides::ephemeris::LocalFrame, math::unit_vector};
 use core::f64::consts::{PI, TAU};
 use core::fmt;
 use hifitime::{Duration, Epoch, TimeUnits, Unit};
@@ -646,97 +646,127 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
-        let mut dcm = self.dcm3x3_to_inertial(local_frame)?;
-        if local_frame.is_rotating() {
-            dcm.rot_mat_dt = match (
-                self.at_epoch(self.epoch - Unit::Millisecond * 1),
-                self.at_epoch(self.epoch + Unit::Millisecond * 1),
-            ) {
-                (Ok(pre), Ok(post)) => Some(
-                    500.0
-                        * (post.dcm3x3_to_inertial(local_frame)?.rot_mat
-                            - pre.dcm3x3_to_inertial(local_frame)?.rot_mat),
-                ),
-                _ => None,
-            };
+        match local_frame {
+            LocalFrame::Inertial => Ok(DCM::identity(
+                self.frame.orientation_id,
+                self.frame.orientation_id,
+            )),
+            LocalFrame::RIC => self.dcm_from_ric_to_inertial(),
+            LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
+            LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
+            LocalFrame::TNW => self.dcm_from_tnw_to_inertial(),
+            LocalFrame::NTW | LocalFrame::LVLH => {
+                let mut dcm = self.dcm3x3_to_inertial(local_frame)?;
+                if let (Ok(pre), Ok(post)) = (
+                    self.at_epoch(self.epoch - Unit::Millisecond * 1),
+                    self.at_epoch(self.epoch + Unit::Millisecond * 1),
+                ) {
+                    dcm.rot_mat_dt = Some(
+                        500.0
+                            * (post.dcm3x3_to_inertial(local_frame)?.rot_mat
+                                - pre.dcm3x3_to_inertial(local_frame)?.rot_mat),
+                    );
+                }
+                Ok(dcm)
+            }
+            _ => self.dcm3x3_to_inertial(local_frame),
         }
-        Ok(dcm)
     }
 
-    /// Local axes expressed as columns in this state's inertial frame.
-    /// Quasi-inertial transformations use these axes without a transport term.
-    /// Input states must be expressed in an inertial frame.
+    /// Return the instantaneous local axes without the transport term.
     ///
-    /// Definitions: <https://sanaregistry.org/r/orbit_relative_reference_frames/>.
-    /// LVLH follows SANA (Z nadir, Y opposite angular momentum), rather than
-    /// spacecraft-specific variants. EQW is undefined for equatorial orbits;
-    /// PQW is undefined for circular orbits. Degenerate axes return an error.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :type local_frame: LocalFrame
+    /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
-        let unit = |axis: Vector3, action: &'static str| -> PhysicsResult<Vector3> {
-            let norm = axis.norm();
-            if !norm.is_finite() || norm <= f64::EPSILON {
-                return Err(PhysicsError::AppliedMath {
-                    source: MathError::DomainError {
-                        value: norm,
-                        msg: action,
-                    },
-                });
-            }
-            Ok(axis / norm)
-        };
-        let normal = || {
-            unit(
-                self.hvec()?,
-                "local frame requires nonzero angular momentum",
-            )
-        };
-        let axes = match local_frame {
-            LocalFrame::Inertial => {
-                return Ok(DCM::identity(
-                    self.frame.orientation_id,
-                    self.frame.orientation_id,
-                ));
-            }
-            LocalFrame::RIC | LocalFrame::RCN | LocalFrame::RICInertial => {
-                return self.dcm3x3_from_ric_to_inertial();
-            }
-            LocalFrame::VNC | LocalFrame::VNCInertial => return self.dcm3x3_from_vnc_to_inertial(),
-            LocalFrame::TNW | LocalFrame::TNWInertial => return self.dcm3x3_from_tnw_to_inertial(),
-            LocalFrame::NTW | LocalFrame::NTWInertial => {
-                let w = normal()?;
-                let t = unit(self.velocity_km_s, "NTW requires nonzero velocity")?;
-                [t.cross(&w), t, w]
-            }
-            LocalFrame::LVLH | LocalFrame::LVLHInertial => {
-                let w = normal()?;
-                let z = -unit(self.radius_km, "LVLH requires nonzero radius")?;
-                let y = -w;
-                [y.cross(&z), y, z]
-            }
-            LocalFrame::EQW => {
-                let w = normal()?;
-                let e = unit(
-                    Vector3::z().cross(&w),
-                    "EQW is undefined for equatorial orbits",
-                )?;
-                [e, w.cross(&e), w]
-            }
-            LocalFrame::PQW => {
-                let w = normal()?;
-                let eccentricity = self.evec()?;
-                if eccentricity.norm() < ECC_EPSILON {
-                    return Err(PhysicsError::Circular {
-                        action: "define PQW periapsis",
-                        limit: ECC_EPSILON,
-                    });
-                }
-                let p = unit(eccentricity, "PQW requires a defined periapsis")?;
-                [p, w.cross(&p), w]
-            }
-        };
+        match local_frame {
+            LocalFrame::Inertial => Ok(DCM::identity(
+                self.frame.orientation_id,
+                self.frame.orientation_id,
+            )),
+            LocalFrame::RIC | LocalFrame::RICInertial => self.dcm3x3_from_ric_to_inertial(),
+            LocalFrame::RCN => self.dcm3x3_from_rcn_to_inertial(),
+            LocalFrame::VNC | LocalFrame::VNCInertial => self.dcm3x3_from_vnc_to_inertial(),
+            LocalFrame::TNW | LocalFrame::TNWInertial => self.dcm3x3_from_tnw_to_inertial(),
+            LocalFrame::NTW | LocalFrame::NTWInertial => self.dcm3x3_from_ntw_to_inertial(),
+            LocalFrame::LVLH | LocalFrame::LVLHInertial => self.dcm3x3_from_lvlh_to_inertial(),
+            LocalFrame::EQW => self.dcm3x3_from_eqw_to_inertial(),
+            LocalFrame::PQW => self.dcm3x3_from_pqw_to_inertial(),
+        }
+    }
+
+    /// Builds the DCM from NTW to the state's inertial frame.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let t = unit_vector(self.velocity_km_s, "NTW requires nonzero velocity")?;
+        let n = t.cross(&h);
         Ok(DCM {
-            rot_mat: Matrix3::from_columns(&axes),
+            rot_mat: Matrix3::from_columns(&[n, t, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from LVLH to the state's inertial frame.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let z = -unit_vector(self.radius_km, "LVLH requires nonzero radius")?;
+        let y = -h;
+        let x = y.cross(&z);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[x, y, z]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from EQW to the state's inertial frame.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_eqw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let e = unit_vector(Vector3::z().cross(&h), "EQW is undefined for equatorial orbits")?;
+        let q = h.cross(&e);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[e, q, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from PQW to the state's inertial frame.
+    /// The state must be expressed in an inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_pqw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let eccentricity = self.evec()?;
+        if eccentricity.norm() < ECC_EPSILON {
+            return Err(PhysicsError::Circular {
+                action: "define PQW periapsis",
+                limit: ECC_EPSILON,
+            });
+        }
+        let p = unit_vector(eccentricity, "PQW requires a defined periapsis")?;
+        let q = h.cross(&p);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[p, q, h]),
             rot_mat_dt: None,
             from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
             to: self.frame.orientation_id,
