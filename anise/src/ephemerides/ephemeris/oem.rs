@@ -530,11 +530,12 @@ impl Ephemeris {
                 } else if line.starts_with("COV_REF_FRAME") {
                     // Only do a check here, nothing to set.
                     let cov_frame_str = parse_one_val(lno, line, "invalid COV_REF_FRAME token")?;
-                    cov_frame = Some(
-                        cov_frame_str
+                    cov_frame = Some(match cov_frame_str.as_str() {
+                        "EME2000" | "ICRF" => LocalFrame::Inertial,
+                        _ => cov_frame_str
                             .parse()
                             .map_err(|details| EphemerisError::OEMParsingError { lno, details })?,
-                    );
+                    });
                 } else {
                     // Matrix data!
                     // A covariance row is only meaningful once an EPOCH line has set up
