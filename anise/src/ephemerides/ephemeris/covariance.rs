@@ -22,44 +22,34 @@ use pyo3::prelude::*;
 #[cfg_attr(feature = "metaload", derive(serde_dhall::StaticType))]
 /// Orbit-relative frames from the [SANA registry](https://sanaregistry.org/r/orbit_relative_reference_frames/).
 ///
-/// Let R be the unit position, V the unit velocity, W the unit orbital normal,
+/// Let R be the unit radius, V the unit velocity, H the unit orbital normal,
 /// E the unit ascending-node direction, and P the unit periapsis direction.
 ///
 /// | Frame | X | Y | Z |
 /// | --- | --- | --- | --- |
-/// | RSW (RIC/RTN/RCN) | R | W × R | W |
-/// | VNC | V | W | V × W |
-/// | TNW | V | W × V | W |
-/// | NTW | V × W | V | W |
-/// | LVLH | W × R | −W | −R |
-/// | EQW | E | W × E | W |
-/// | PQW | P | W × P | W |
+/// | RSW (RIC/RTN/RCN) | R | H × R | H |
+/// | VNC | V | H | V × H |
+/// | TNW | V | H × V | H |
+/// | NTW | V × H | V | H |
+/// | EQW | E | H × E | H |
+/// | PQW | P | H × P | H |
 ///
 /// Bare names select rotating frames, except EQW and PQW, which are
 /// quasi-inertial. Inertial variants omit the rotating-frame transport term.
 /// Rotating variants use the existing two-body finite-difference derivative.
 /// EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
-/// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RTN.
+/// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN.
 /// Sun-dependent NSW and topocentric SEZ are outside this orbit-only interface.
 #[non_exhaustive]
 pub enum LocalFrame {
     Inertial,
-    #[serde(
-        alias = "RSW",
-        alias = "RTN",
-        alias = "RSW_ROTATING",
-        alias = "RIC_ROTATING",
-        alias = "RTN_ROTATING"
-    )]
+    #[serde(alias = "RSW", alias = "RTN")]
     RIC,
-    #[serde(alias = "VNC_ROTATING")]
     VNC,
     RCN,
-    #[serde(alias = "TNW_ROTATING")]
     TNW,
-    #[serde(rename = "NTW_ROTATING", alias = "NTW")]
     NTW,
-    #[serde(rename = "LVLH_ROTATING", alias = "LVLH")]
+    /// SANA LVLH: X along track, Y opposite angular momentum, Z nadir.
     LVLH,
     #[serde(rename = "EQW_INERTIAL", alias = "EQW")]
     EQW,
@@ -92,7 +82,7 @@ impl LocalFrame {
     }
 
     /// Whether a state transformation must include the rotating-axis transport term.
-    pub fn is_rotating(self) -> bool {
+    pub const fn is_rotating(self) -> bool {
         matches!(
             self,
             Self::RIC | Self::RCN | Self::VNC | Self::TNW | Self::NTW | Self::LVLH
@@ -104,12 +94,12 @@ impl fmt::Display for LocalFrame {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Inertial => "INERTIAL",
-            Self::RIC => "RSW_ROTATING",
+            Self::RIC => "RSW",
             Self::RCN => "RCN",
-            Self::VNC => "VNC_ROTATING",
-            Self::TNW => "TNW_ROTATING",
-            Self::NTW => "NTW_ROTATING",
-            Self::LVLH => "LVLH_ROTATING",
+            Self::VNC => "VNC",
+            Self::TNW => "TNW",
+            Self::NTW => "NTW",
+            Self::LVLH => "LVLH",
             Self::EQW => "EQW_INERTIAL",
             Self::PQW => "PQW_INERTIAL",
             Self::RICInertial => "RSW_INERTIAL",
@@ -126,15 +116,13 @@ impl core::str::FromStr for LocalFrame {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_uppercase().as_str() {
-            "INERTIAL" | "ICRF" | "ICRS" | "EME2000" | "J2000" => Ok(Self::Inertial),
-            "RIC" | "RSW" | "RTN" | "RIC_ROTATING" | "RSW_ROTATING" | "RTN_ROTATING" => {
-                Ok(Self::RIC)
-            }
+            "INERTIAL" => Ok(Self::Inertial),
+            "RIC" | "RSW" | "RTN" => Ok(Self::RIC),
             "RCN" => Ok(Self::RCN),
-            "VNC" | "VNC_ROTATING" => Ok(Self::VNC),
-            "TNW" | "TNW_ROTATING" => Ok(Self::TNW),
-            "NTW" | "NTW_ROTATING" => Ok(Self::NTW),
-            "LVLH" | "LVLH_ROTATING" => Ok(Self::LVLH),
+            "VNC" => Ok(Self::VNC),
+            "TNW" => Ok(Self::TNW),
+            "NTW" => Ok(Self::NTW),
+            "LVLH" => Ok(Self::LVLH),
             "EQW" | "EQW_INERTIAL" => Ok(Self::EQW),
             "PQW" | "PQW_INERTIAL" => Ok(Self::PQW),
             "RIC_INERTIAL" | "RSW_INERTIAL" | "RTN_INERTIAL" => Ok(Self::RICInertial),
