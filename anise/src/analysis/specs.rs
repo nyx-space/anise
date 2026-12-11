@@ -109,8 +109,8 @@ impl OrthogonalFrame {
     }
 }
 
-/// Plane selector, sets the missing component to zero.
-/// For example, Plane::YZ will multiply the DCM by [[1, 0. 0], [0, 1, 0], [0, 0, 0]]
+/// Plane selector, sets the missing component of the rotated vector to zero.
+/// For example, Plane::YZ zeroes the X component of the vector once it is in the frame.
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.analysis"))]
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize, Serialize)]
