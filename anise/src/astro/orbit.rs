@@ -329,6 +329,16 @@ impl Orbit {
                 / self.frame.mu_km3_s2()?,
         )
     }
+
+    #[cfg(feature = "analysis")]
+    fn local_dcm(&self, axes: [Vector3; 3]) -> DCM {
+        DCM {
+            rot_mat: Matrix3::from_columns(&axes),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -647,10 +657,6 @@ impl Orbit {
     #[cfg(feature = "analysis")]
     pub fn dcm_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
         match local_frame {
-            LocalFrame::Inertial => Ok(DCM::identity(
-                self.frame.orientation_id,
-                self.frame.orientation_id,
-            )),
             LocalFrame::RIC => self.dcm_from_ric_to_inertial(),
             LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
             LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
@@ -661,9 +667,7 @@ impl Orbit {
         }
     }
 
-    /// Return the instantaneous local axes without the transport term.
-    ///
-    /// The state must be expressed in an inertial frame.
+    /// Returns the instantaneous local axes of an inertial state without transport.
     ///
     /// :type local_frame: LocalFrame
     /// :rtype: DCM
@@ -686,14 +690,12 @@ impl Orbit {
     }
 
     /// Builds the NTW DCM including the two-body rotating-frame transport term.
-    /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
         let mut dcm = self.dcm3x3_from_ntw_to_inertial()?;
-        let h = self.hvec()?;
-        let rate = self.frame.mu_km3_s2()? * h.norm()
+        let rate = self.frame.mu_km3_s2()? * self.hmag()?
             / (self.radius_km.norm().powi(3) * self.velocity_km_s.norm_squared());
         let n = dcm.rot_mat.column(0).into_owned();
         let t = dcm.rot_mat.column(1).into_owned();
@@ -706,27 +708,17 @@ impl Orbit {
     }
 
     /// Builds the DCM from NTW to the state's inertial frame.
-    /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(
-            self.hvec()?,
-            "local frame requires nonzero angular momentum",
-        )?;
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
         let t = unit_vector(self.velocity_km_s, "NTW requires nonzero velocity")?;
         let n = t.cross(&h);
-        Ok(DCM {
-            rot_mat: Matrix3::from_columns(&[n, t, h]),
-            rot_mat_dt: None,
-            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
-            to: self.frame.orientation_id,
-        })
+        Ok(self.local_dcm([n, t, h]))
     }
 
     /// Builds the LVLH DCM including the rotating-frame transport term.
-    /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
@@ -744,59 +736,34 @@ impl Orbit {
     }
 
     /// Builds the DCM from LVLH to the state's inertial frame.
-    /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(
-            self.hvec()?,
-            "local frame requires nonzero angular momentum",
-        )?;
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
         let z = -unit_vector(self.radius_km, "LVLH requires nonzero radius")?;
         let y = -h;
         let x = y.cross(&z);
-        Ok(DCM {
-            rot_mat: Matrix3::from_columns(&[x, y, z]),
-            rot_mat_dt: None,
-            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
-            to: self.frame.orientation_id,
-        })
+        Ok(self.local_dcm([x, y, z]))
     }
 
     /// Builds the DCM from EQW to the state's inertial frame.
-    /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_eqw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(
-            self.hvec()?,
-            "local frame requires nonzero angular momentum",
-        )?;
-        let e = unit_vector(
-            Vector3::z().cross(&h),
-            "EQW is undefined for equatorial orbits",
-        )?;
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
+        let e = unit_vector(Vector3::z().cross(&h), "undefined ascending node")?;
         let q = h.cross(&e);
-        Ok(DCM {
-            rot_mat: Matrix3::from_columns(&[e, q, h]),
-            rot_mat_dt: None,
-            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
-            to: self.frame.orientation_id,
-        })
+        Ok(self.local_dcm([e, q, h]))
     }
 
     /// Builds the DCM from PQW to the state's inertial frame.
-    /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_pqw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(
-            self.hvec()?,
-            "local frame requires nonzero angular momentum",
-        )?;
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
         let eccentricity = self.evec()?;
         if eccentricity.norm() < ECC_EPSILON {
             return Err(PhysicsError::Circular {
@@ -806,12 +773,7 @@ impl Orbit {
         }
         let p = unit_vector(eccentricity, "PQW requires a defined periapsis")?;
         let q = h.cross(&p);
-        Ok(DCM {
-            rot_mat: Matrix3::from_columns(&[p, q, h]),
-            rot_mat_dt: None,
-            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
-            to: self.frame.orientation_id,
-        })
+        Ok(self.local_dcm([p, q, h]))
     }
 
     /// Creates a new Orbit around the provided Celestial or Geoid frame from the Keplerian orbital elements.

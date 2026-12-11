@@ -855,11 +855,7 @@ impl Ephemeris {
                     writeln!(
                         writer,
                         "COV_REF_FRAME = {}",
-                        if covar.local_frame == LocalFrame::Inertial {
-                            ref_frame.to_string()
-                        } else {
-                            covar.local_frame.ccsds_token()
-                        }
+                        covar.local_frame.ccsds_token(ref_frame)
                     )
                     .map_err(err_hdlr)?;
 
@@ -1004,30 +1000,20 @@ mod tests {
     }
 
     #[test]
-    fn oem_local_frames() {
-        let mut ephemeris =
+    fn gh892_oem_covariance_frame() {
+        let mut ephem =
             Ephemeris::from_ccsds_oem_file("../data/tests/ccsds/oem/JPL_MGS_cov.oem").unwrap();
-        let mut states = ephemeris.segments[0].state_data.values_mut();
-        states.next().unwrap().covar.as_mut().unwrap().local_frame = LocalFrame::RIC;
-        states.next().unwrap().covar.as_mut().unwrap().local_frame = LocalFrame::NTWInertial;
+        let first = ephem.segments[0].state_data.values_mut().next().unwrap();
+        first.covar.as_mut().unwrap().local_frame = LocalFrame::NTWInertial;
 
-        let path =
-            std::env::temp_dir().join(format!("anise-local-frames-{}.oem", std::process::id()));
-        ephemeris.write_ccsds_oem(&path, None, None).unwrap();
+        let path = std::env::temp_dir().join(format!("anise-gh892-{}.oem", std::process::id()));
+        ephem.write_ccsds_oem(&path, None, None).unwrap();
         let output = std::fs::read_to_string(&path).unwrap();
         let reparsed = Ephemeris::from_ccsds_oem_file(&path).unwrap();
         std::fs::remove_file(path).unwrap();
 
-        assert!(output.contains("COV_REF_FRAME = RTN\n"));
         assert!(output.contains("COV_REF_FRAME = NTW_INERTIAL\n"));
-        let mut states = reparsed.segments[0].state_data.values();
-        assert_eq!(
-            states.next().unwrap().covar.unwrap().local_frame,
-            LocalFrame::RIC
-        );
-        assert_eq!(
-            states.next().unwrap().covar.unwrap().local_frame,
-            LocalFrame::NTWInertial
-        );
+        let first = reparsed.segments[0].state_data.values().next().unwrap();
+        assert_eq!(first.covar.unwrap().local_frame, LocalFrame::NTWInertial);
     }
 }

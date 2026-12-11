@@ -34,12 +34,10 @@ use pyo3::prelude::*;
 /// | EQW | E | H × E | H |
 /// | PQW | P | H × P | H |
 ///
-/// Bare names select rotating frames, except EQW and PQW, which are
-/// quasi-inertial. Inertial variants omit the rotating-frame transport term.
-/// Rotating variants include transport under the two-body assumption.
+/// Bare names rotate under the two-body assumption, except EQW and PQW.
+/// Quasi-inertial variants omit transport. The input state must be inertial.
 /// EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
 /// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN.
-/// Sun-dependent NSW and topocentric SEZ are outside this orbit-only interface.
 #[non_exhaustive]
 pub enum LocalFrame {
     Inertial,
@@ -72,11 +70,11 @@ pub enum LocalFrame {
 }
 
 impl LocalFrame {
-    /// Use legacy CCSDS tokens for existing equivalent rotating frames.
-    pub(crate) fn ccsds_token(self) -> String {
+    pub(crate) fn ccsds_token(self, inertial: &str) -> &str {
         match self {
-            Self::RIC | Self::RCN => "RTN".to_string(),
-            _ => self.to_string(),
+            Self::Inertial => inertial,
+            Self::RIC | Self::RCN => "RTN",
+            _ => self.name(),
         }
     }
 
@@ -87,11 +85,9 @@ impl LocalFrame {
             Self::RIC | Self::RCN | Self::VNC | Self::TNW | Self::NTW | Self::LVLH
         )
     }
-}
 
-impl fmt::Display for LocalFrame {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+    fn name(self) -> &'static str {
+        match self {
             Self::Inertial => "INERTIAL",
             Self::RIC => "RSW",
             Self::RCN => "RCN",
@@ -106,7 +102,13 @@ impl fmt::Display for LocalFrame {
             Self::TNWInertial => "TNW_INERTIAL",
             Self::NTWInertial => "NTW_INERTIAL",
             Self::LVLHInertial => "LVLH_INERTIAL",
-        })
+        }
+    }
+}
+
+impl fmt::Display for LocalFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
     }
 }
 

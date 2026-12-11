@@ -191,11 +191,7 @@ impl Opm {
 
         // Covariance
         if let Some(cov) = &self.covariance {
-            let cov_frame = if cov.local_frame == LocalFrame::Inertial {
-                "EME2000".to_string()
-            } else {
-                cov.local_frame.ccsds_token()
-            };
+            let cov_frame = cov.local_frame.ccsds_token("EME2000");
             writeln!(writer, "\nCOMMENT Covariance").map_err(err_hdlr)?;
             writeln!(writer, "COV_REF_FRAME = {cov_frame}").map_err(err_hdlr)?;
             for (kw, row, col) in COV_KEYS {
@@ -205,11 +201,7 @@ impl Opm {
 
         // Maneuvers
         for man in &self.maneuvers {
-            let ref_frame = if man.ref_frame == LocalFrame::Inertial {
-                "EME2000".to_string()
-            } else {
-                man.ref_frame.ccsds_token()
-            };
+            let ref_frame = man.ref_frame.ccsds_token("EME2000");
             writeln!(writer, "\nCOMMENT Maneuver").map_err(err_hdlr)?;
             writeln!(
                 writer,

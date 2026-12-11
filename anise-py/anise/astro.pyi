@@ -1526,7 +1526,7 @@ class Orbit:
         Further note that most astrodynamics tools do *not* account for the time derivative in the RIC frame."""
 
     def dcm3x3_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
-        """Return the instantaneous local axes without the transport term."""
+        """Returns the instantaneous local axes of an inertial state without transport."""
 
     def dcm_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
         """Returns the DCM to rotate this orbit from the provided local frame to the inertial frame."""

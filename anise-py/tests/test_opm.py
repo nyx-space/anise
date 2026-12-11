@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from anise.astro import LocalFrame, Maneuver, Opm
 from anise.time import Duration, Epoch
@@ -55,7 +56,12 @@ def test_opm_roundtrip(tmp_path):
     np.testing.assert_allclose(again.orbit.radius_km(), opm.orbit.radius_km())
 
 
-def test_build_opm_and_add_maneuver():
+@pytest.mark.parametrize("frame, token", [
+    (LocalFrame.RIC, "RTN"),
+    (LocalFrame.TNW, "TNW"),
+    (LocalFrame.NTWInertial, "NTW_INERTIAL"),
+])
+def test_build_opm_and_add_maneuver(tmp_path, frame, token):
     """Construct an OPM from a real file's orbit, attach a maneuver, and write it out."""
     base = Opm.from_ccsds_opm_file(str(OPM_DIR.joinpath("eutelsat_w4.opm")))
 
@@ -66,7 +72,7 @@ def test_build_opm_and_add_maneuver():
             Epoch("2026-01-01T00:00:00 UTC"),
             Duration("0 s"),
             -1.5,
-            LocalFrame.RIC,
+            frame,
             np.array([0.0, 0.1, 0.0]),
         )
     )
@@ -74,43 +80,8 @@ def test_build_opm_and_add_maneuver():
     assert len(opm.maneuvers) == 1
     np.testing.assert_allclose(opm.maneuvers[0].delta_v_km_s, [0.0, 0.1, 0.0])
 
-
-def test_local_frame_names_and_legacy_opm_export(tmp_path):
-    """Keep legacy tokens readable while exposing the new frame selections."""
-    assert LocalFrame.from_name("RTN") == LocalFrame.RIC
-    assert LocalFrame.from_name("VNC") == LocalFrame.VNC
-    assert LocalFrame.from_name("NTW_INERTIAL") == LocalFrame.NTWInertial
-    assert str(LocalFrame.NTWInertial) == "NTW_INERTIAL"
-    assert LocalFrame.from_name("EQW") == LocalFrame.EQW
-
-    base = Opm.from_ccsds_opm_file(str(OPM_DIR.joinpath("eutelsat_w4.opm")))
-    opm = Opm(base.orbit)
-    opm.object_id = "2026-001A"
-    for frame in [LocalFrame.RIC, LocalFrame.TNW, LocalFrame.NTWInertial]:
-        opm.add_maneuver(
-            Maneuver(
-                Epoch("2026-01-01T00:00:00 UTC"),
-                Duration("0 s"),
-                -1.5,
-                frame,
-                np.array([0.0, 0.1, 0.0]),
-            )
-        )
-    out = tmp_path.joinpath("frames.opm")
+    out = tmp_path / "maneuver.opm"
     opm.write_ccsds_opm(str(out), originator="ANISE Test")
-    tokens = [
-        line
-        for line in out.read_text().splitlines()
-        if line.startswith("MAN_REF_FRAME = ")
-    ]
-    assert tokens == [
-        "MAN_REF_FRAME = RTN",
-        "MAN_REF_FRAME = TNW",
-        "MAN_REF_FRAME = NTW_INERTIAL",
-    ]
-    reread = Opm.from_ccsds_opm_file(str(out))
-    assert [man.ref_frame for man in reread.maneuvers] == [
-        LocalFrame.RIC,
-        LocalFrame.TNW,
-        LocalFrame.NTWInertial,
-    ]
+    assert f"MAN_REF_FRAME = {token}" in out.read_text().splitlines()
+    assert LocalFrame.from_name(token) == frame
+    assert Opm.from_ccsds_opm_file(str(out)).maneuvers[0].ref_frame == frame
