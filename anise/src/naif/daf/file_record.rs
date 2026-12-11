@@ -151,7 +151,7 @@ impl FileRecord {
 
     /// Returns whether this record was just null bytes
     pub fn is_empty(&self) -> bool {
-        self == &Self::default()
+        self.as_bytes().iter().all(|&b| b == 0)
     }
 
     #[cfg(not(target_arch = "wasm32"))]

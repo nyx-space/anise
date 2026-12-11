@@ -392,8 +392,19 @@ impl Frame {
     ///
     /// :type other: Frame
     /// :rtype: bool
-    pub const fn ids_match(&self, other: Self) -> bool {
+    pub fn ids_match(&self, other: Self) -> bool {
         self.ephemeris_id == other.ephemeris_id && self.orientation_id == other.orientation_id
+    }
+
+    /// Returns true if the orientation origin, ephemeris ID, inertial flag, and frozen epoch all match the provided frame.
+    ///
+    /// :type other: Frame
+    /// :rtype: bool
+    pub fn frame_match(&self, other: Self) -> bool {
+        self.ephemeris_id == other.ephemeris_id
+            && self.orientation_id == other.orientation_id
+            && self.force_inertial == other.force_inertial
+            && self.frozen_epoch == other.frozen_epoch
     }
 
     /// Removes the graviational parameter and the shape information from this frame.

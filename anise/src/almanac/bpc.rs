@@ -23,7 +23,7 @@ use crate::orientations::{NoOrientationsLoadedSnafu, OrientationError};
 use crate::{NaifId, naif::daf::DAFError};
 use log::{error, warn};
 
-use super::Almanac;
+use super::{Almanac, next_default_alias};
 
 impl Almanac {
     pub fn from_bpc(bpc: BPC) -> Self {
@@ -40,12 +40,11 @@ impl Almanac {
     /// Loads a new Binary Planetary Constant (BPC) file into a new context, naming it with the provided alias or the current system time.
     /// To unload a file, call bpc_unload.
     pub fn with_bpc_as(mut self, bpc: BPC, alias: Option<String>) -> Self {
-        // For lifetime reasons, we format the message using a ref first
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading BPC `{alias}`");
-        if self.bpc_data.insert(alias, bpc).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("bpc"));
+        if self.bpc_data.contains_key(&alias) {
+            warn!("unloading BPC `{alias}`");
         }
+        self.bpc_data.insert(alias, bpc);
         self
     }
 
@@ -89,15 +88,15 @@ impl Almanac {
         })
     }
 
-    /// Returns the summary given the name of the summary record if that summary has data defined at the requested epoch
+    /// Returns the summary given the id of the summary record if that summary has data defined at the requested epoch
     pub fn bpc_summary_at_epoch(
         &self,
         id: i32,
         epoch: Epoch,
     ) -> Result<(&BPCSummaryRecord, usize, Option<usize>, usize), OrientationError> {
+        let epoch_et_s = epoch.to_et_seconds();
         for (no, bpc) in self.bpc_data.values().rev().enumerate() {
-            if let Ok((summary, daf_idx, idx_in_bpc)) =
-                bpc.summary_from_id_at_epoch(id, epoch.to_et_seconds())
+            if let Ok((summary, daf_idx, idx_in_bpc)) = bpc.summary_from_id_at_epoch(id, epoch_et_s)
             {
                 // NOTE: We're iterating backward, so the correct BPC number is "total loaded" minus "current iteration".
                 return Ok((summary, self.num_loaded_bpc() - no - 1, daf_idx, idx_in_bpc));

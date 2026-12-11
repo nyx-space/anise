@@ -24,7 +24,7 @@ use crate::naif::spk::summary::SPKSummaryRecord;
 use crate::{NaifId, ephemerides::EphemerisError};
 use log::{error, warn};
 
-use super::Almanac;
+use super::{Almanac, next_default_alias};
 
 impl Almanac {
     pub fn from_spk(spk: SPK) -> Self {
@@ -41,13 +41,12 @@ impl Almanac {
     /// Loads a new SPK file into a new context, naming it with the provided alias, or the current system time if no alias is provided.
     /// To unload a file, call spk_unload.
     pub fn with_spk_as(mut self, spk: SPK, alias: Option<String>) -> Self {
-        // For lifetime reasons, we format the message using a ref first.
-        // This message is only displayed if there was something with that name before.
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading SPK `{alias}`");
-        if self.spk_data.insert(alias, spk).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("spk"));
+        if self.spk_data.contains_key(&alias) {
+            warn!("unloading SPK `{alias}`");
         }
+        self.spk_data.insert(alias, spk);
+        self.update_ephemeris_root();
         self
     }
 
@@ -60,6 +59,7 @@ impl Almanac {
                 action: "unload ephemeris",
             })
         } else {
+            self.update_ephemeris_root();
             Ok(())
         }
     }
@@ -93,15 +93,15 @@ impl Almanac {
         error!("Almanac: No summary {name} valid at epoch {epoch}");
         Err(EphemerisError::SPK {
             action: "searching for SPK summary",
-            source: DAFError::SummaryNameAtEpochError {
+            source: Box::new(DAFError::SummaryNameAtEpochError {
                 kind: "SPK",
                 name: name.to_string(),
                 epoch,
-            },
+            }),
         })
     }
 
-    /// Returns the summary given the name of the summary record if that summary has data defined at the requested epoch
+    /// Returns the summary given the id of the summary record if that summary has data defined at the requested epoch
     pub fn spk_summary_at_epoch(
         &self,
         id: i32,
@@ -129,14 +129,14 @@ impl Almanac {
         // If we're reached this point, there is no relevant summary at this epoch.
         Err(EphemerisError::SPK {
             action: "searching for SPK summary",
-            source: DAFError::SummaryIdAtEpochError {
+            source: Box::new(DAFError::SummaryIdAtEpochError {
                 kind: "SPK",
                 id,
                 epoch: Epoch::from_et_seconds(epoch_et_s),
                 start,
                 end,
                 has_gap,
-            },
+            }),
         })
     }
 
@@ -162,10 +162,10 @@ impl Almanac {
 
         Err(EphemerisError::SPK {
             action: "searching for SPK summary",
-            source: DAFError::SummaryNameError {
+            source: Box::new(DAFError::SummaryNameError {
                 kind: "SPK",
                 name: name.to_string(),
-            },
+            }),
         })
     }
 
@@ -190,7 +190,7 @@ impl Almanac {
         // If we're reached this point, there is no relevant summary
         Err(EphemerisError::SPK {
             action: "searching for SPK summary",
-            source: DAFError::SummaryIdError { kind: "SPK", id },
+            source: Box::new(DAFError::SummaryIdError { kind: "SPK", id }),
         })
     }
 }
@@ -221,7 +221,7 @@ impl Almanac {
             // If we're reached this point, there is no relevant summary
             Err(EphemerisError::SPK {
                 action: "searching for SPK summary",
-                source: DAFError::SummaryIdError { kind: "SPK", id },
+                source: Box::new(DAFError::SummaryIdError { kind: "SPK", id }),
             })
         } else {
             Ok(summaries)

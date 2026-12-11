@@ -13,7 +13,7 @@ use crate::ephemerides::EphemInterpolationSnafu;
 use crate::errors::{AlmanacError, AlmanacPhysicsSnafu, OrientationSnafu};
 use crate::frames::Frame;
 use crate::math::Vector6;
-use crate::math::interpolation::{InterpolationError, hermite_eval, lagrange_eval};
+use crate::math::interpolation::{InterpolationError, hermite_eval_state, lagrange_eval_state};
 pub use crate::naif::daf::data_types::DataType;
 use crate::prelude::{Almanac, Orbit};
 use core::fmt;
@@ -237,35 +237,48 @@ impl EphemerisSegmentView<'_> {
             .iter()
             .map(|record| record.orbit.epoch.to_tdb_seconds())
             .collect::<Vec<_>>();
+
         let mut orbit_data = Vector6::zeros();
+        let states = states
+            .iter()
+            .flat_map(|record| {
+                record
+                    .orbit
+                    .to_cartesian_pos_vel()
+                    .iter()
+                    .copied()
+                    .collect::<Vec<f64>>()
+            })
+            .collect::<Vec<_>>();
 
         match interpolation {
             DataType::Type9LagrangeUnequalStep => {
-                for i in 0..6 {
-                    let ys = states
-                        .iter()
-                        .map(|record| record.orbit.to_cartesian_pos_vel()[i])
-                        .collect::<Vec<_>>();
-                    let (value, _) = lagrange_eval(&xs, &ys, epoch.to_tdb_seconds())
+                // for i in 0..6 {
+                //     let ys = states
+                //         .iter()
+                //         .map(|record| record.orbit.to_cartesian_pos_vel()[i])
+                //         .collect::<Vec<_>>();
+                //     let (value, _) = lagrange_eval(&xs, &ys, epoch.to_tdb_seconds())
+                //         .context(EphemInterpolationSnafu)?;
+                //     orbit_data[i] = value;
+                // }
+                let (pos_km, vel_km_s) =
+                    lagrange_eval_state::<true>(&xs, &states, epoch.to_tdb_seconds())
                         .context(EphemInterpolationSnafu)?;
-                    orbit_data[i] = value;
+
+                for i in 0..3 {
+                    orbit_data[i] = pos_km[i];
+                    orbit_data[i + 3] = vel_km_s[i];
                 }
             }
             DataType::Type13HermiteUnequalStep | DataType::Type12HermiteEqualStep => {
+                let (pos_km, vel_km_s) =
+                    hermite_eval_state::<true>(&xs, &states, epoch.to_tdb_seconds())
+                        .context(EphemInterpolationSnafu)?;
+
                 for i in 0..3 {
-                    let ys = states
-                        .iter()
-                        .map(|record| record.orbit.to_cartesian_pos_vel()[i])
-                        .collect::<Vec<_>>();
-                    let ydots = states
-                        .iter()
-                        .map(|record| record.orbit.to_cartesian_pos_vel()[i + 3])
-                        .collect::<Vec<_>>();
-                    let (value, derivative) =
-                        hermite_eval(&xs, &ys, &ydots, epoch.to_tdb_seconds())
-                            .context(EphemInterpolationSnafu)?;
-                    orbit_data[i] = value;
-                    orbit_data[i + 3] = derivative;
+                    orbit_data[i] = pos_km[i];
+                    orbit_data[i + 3] = vel_km_s[i];
                 }
             }
             dtype => return Err(EphemerisError::UnsupportedInterpolation { dtype }),

@@ -13,9 +13,9 @@ mod hermite;
 mod lagrange;
 
 pub use chebyshev::{chebyshev_eval, chebyshev_eval_no_deriv};
-pub use hermite::{hermite_eval, hermite_eval_no_deriv};
+pub(crate) use hermite::hermite_eval_state;
 use hifitime::Epoch;
-pub use lagrange::{lagrange_eval, lagrange_eval_no_deriv};
+pub(crate) use lagrange::lagrange_eval_state;
 use snafu::Snafu;
 
 use crate::errors::{DecodingError, MathError};
