@@ -15,15 +15,14 @@ use anise::constants::frames::{
 };
 use anise::constants::orientations::ITRF93;
 use anise::math::Vector3;
+use anise::prelude::*;
 #[cfg(feature = "analysis")]
-
 use anise::{
     ephemerides::ephemeris::LocalFrame,
     math::{Matrix3, Vector6},
 };
 #[cfg(feature = "analysis")]
 use approx::assert_abs_diff_eq;
-use anise::prelude::*;
 
 // Corresponds to an error of 2e-2 meters, or 20 millimeters
 const POSITION_EPSILON_KM: f64 = 2e-5;
