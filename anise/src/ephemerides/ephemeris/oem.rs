@@ -1011,7 +1011,8 @@ mod tests {
         states.next().unwrap().covar.as_mut().unwrap().local_frame = LocalFrame::RIC;
         states.next().unwrap().covar.as_mut().unwrap().local_frame = LocalFrame::NTWInertial;
 
-        let path = std::env::temp_dir().join(format!("anise-local-frames-{}.oem", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("anise-local-frames-{}.oem", std::process::id()));
         ephemeris.write_ccsds_oem(&path, None, None).unwrap();
         let output = std::fs::read_to_string(&path).unwrap();
         let reparsed = Ephemeris::from_ccsds_oem_file(&path).unwrap();
@@ -1020,7 +1021,13 @@ mod tests {
         assert!(output.contains("COV_REF_FRAME = RTN\n"));
         assert!(output.contains("COV_REF_FRAME = NTW_INERTIAL\n"));
         let mut states = reparsed.segments[0].state_data.values();
-        assert_eq!(states.next().unwrap().covar.unwrap().local_frame, LocalFrame::RIC);
-        assert_eq!(states.next().unwrap().covar.unwrap().local_frame, LocalFrame::NTWInertial);
+        assert_eq!(
+            states.next().unwrap().covar.unwrap().local_frame,
+            LocalFrame::RIC
+        );
+        assert_eq!(
+            states.next().unwrap().covar.unwrap().local_frame,
+            LocalFrame::NTWInertial
+        );
     }
 }
