@@ -1014,11 +1014,24 @@ class LocalFrame:
 
     def __repr__(self) -> str:
         """Return repr(self)."""
+    @staticmethod
+    def from_name(value: str) -> LocalFrame: ...
+
+    def __str__(self) -> str: ...
+    EQW: LocalFrame = ...
     Inertial: LocalFrame = ...
+    LVLH: LocalFrame = ...
+    LVLHInertial: LocalFrame = ...
+    NTW: LocalFrame = ...
+    NTWInertial: LocalFrame = ...
+    PQW: LocalFrame = ...
     RCN: LocalFrame = ...
     RIC: LocalFrame = ...
+    RICInertial: LocalFrame = ...
     TNW: LocalFrame = ...
+    TNWInertial: LocalFrame = ...
     VNC: LocalFrame = ...
+    VNCInertial: LocalFrame = ...
 
 @typing.final
 class Location:
@@ -1349,6 +1362,22 @@ class Orbit:
 
         Note that the time is **not** returned in the vector."""
 
+    def dcm3x3_from_eqw_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from EQW to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
+    def dcm3x3_from_lvlh_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from LVLH to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
+    def dcm3x3_from_ntw_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from NTW to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
+    def dcm3x3_from_pqw_to_inertial(self) -> rotation.DCM:
+        """Builds the DCM from PQW to the state's inertial frame.
+        The state must be expressed in an inertial frame."""
+
     def dcm3x3_from_rcn_to_inertial(self) -> rotation.DCM:
         """Builds the rotation matrix that rotates from this state's inertial frame to this state's RCN frame (radial, cross, normal)
 
@@ -1408,6 +1437,12 @@ class Orbit:
         2. Compute the cross product of these
         3. Build the DCM with these unit vectors
         4. Return the DCM structure."""
+
+    def dcm_from_lvlh_to_inertial(self) -> rotation.DCM:
+        """Builds the LVLH DCM including the rotating-frame transport term."""
+
+    def dcm_from_ntw_to_inertial(self) -> rotation.DCM:
+        """Builds the NTW DCM including the rotating-frame transport term."""
 
     def dcm_from_rcn_to_inertial(self) -> rotation.DCM:
         """Builds the rotation matrix that rotates from this state's inertial frame to this state's RCN frame (radial, cross, normal)
@@ -1489,6 +1524,9 @@ class Orbit:
         # Note on the time derivative
         If the pre or post states cannot be computed, then the time derivative of the DCM will _not_ be set.
         Further note that most astrodynamics tools do *not* account for the time derivative in the RIC frame."""
+
+    def dcm3x3_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
+        """Returns the instantaneous local axes of an inertial state without transport."""
 
     def dcm_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
         """Returns the DCM to rotate this orbit from the provided local frame to the inertial frame."""

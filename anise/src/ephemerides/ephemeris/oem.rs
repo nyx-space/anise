@@ -530,17 +530,12 @@ impl Ephemeris {
                 } else if line.starts_with("COV_REF_FRAME") {
                     // Only do a check here, nothing to set.
                     let cov_frame_str = parse_one_val(lno, line, "invalid COV_REF_FRAME token")?;
-                    match cov_frame_str.as_str() {
-                        "EME2000" | "ICRF" => cov_frame = Some(LocalFrame::Inertial),
-                        "RSW" | "RTN" => cov_frame = Some(LocalFrame::RIC),
-                        "TNW" => cov_frame = Some(LocalFrame::TNW),
-                        _ => {
-                            return Err(EphemerisError::OEMParsingError {
-                                lno,
-                                details: format!("invalid COV_REF_FRAME `{cov_frame_str}`"),
-                            });
-                        }
-                    };
+                    cov_frame = Some(match cov_frame_str.as_str() {
+                        "EME2000" | "ICRF" => LocalFrame::Inertial,
+                        _ => cov_frame_str
+                            .parse()
+                            .map_err(|details| EphemerisError::OEMParsingError { lno, details })?,
+                    });
                 } else {
                     // Matrix data!
                     // A covariance row is only meaningful once an EPOCH line has set up
@@ -860,23 +855,7 @@ impl Ephemeris {
                     writeln!(
                         writer,
                         "COV_REF_FRAME = {}",
-                        match covar.local_frame {
-                            LocalFrame::Inertial => ref_frame,
-                            LocalFrame::RIC => "RTN",
-                            LocalFrame::TNW => "TNW",
-                            LocalFrame::VNC => {
-                                return Err(EphemerisError::OEMWritingError {
-                                    details: "VNC frame is not supported for OEM covariance export"
-                                        .to_string(),
-                                });
-                            }
-                            LocalFrame::RCN => {
-                                return Err(EphemerisError::OEMWritingError {
-                                    details: "RCN frame is not supported for OEM covariance export"
-                                        .to_string(),
-                                });
-                            }
-                        }
+                        covar.local_frame.ccsds_token(ref_frame)
                     )
                     .map_err(err_hdlr)?;
 
@@ -1018,5 +997,23 @@ mod tests {
             ],
             "each inertial covariance must use its segment's exported reference frame"
         );
+    }
+
+    #[test]
+    fn gh892_oem_covariance_frame() {
+        let mut ephem =
+            Ephemeris::from_ccsds_oem_file("../data/tests/ccsds/oem/JPL_MGS_cov.oem").unwrap();
+        let first = ephem.segments[0].state_data.values_mut().next().unwrap();
+        first.covar.as_mut().unwrap().local_frame = LocalFrame::NTWInertial;
+
+        let path = std::env::temp_dir().join(format!("anise-gh892-{}.oem", std::process::id()));
+        ephem.write_ccsds_oem(&path, None, None).unwrap();
+        let output = std::fs::read_to_string(&path).unwrap();
+        let reparsed = Ephemeris::from_ccsds_oem_file(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+
+        assert!(output.contains("COV_REF_FRAME = NTW_INERTIAL\n"));
+        let first = reparsed.segments[0].state_data.values().next().unwrap();
+        assert_eq!(first.covar.unwrap().local_frame, LocalFrame::NTWInertial);
     }
 }

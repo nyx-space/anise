@@ -16,6 +16,8 @@ use anise::constants::frames::{
 use anise::constants::orientations::ITRF93;
 use anise::math::Vector3;
 use anise::prelude::*;
+#[cfg(feature = "analysis")]
+use anise::{ephemerides::ephemeris::LocalFrame, math::Matrix3};
 
 // Corresponds to an error of 2e-2 meters, or 20 millimeters
 const POSITION_EPSILON_KM: f64 = 2e-5;
@@ -507,4 +509,51 @@ fn gh911_regression() {
             }
         }
     }
+}
+
+#[cfg(feature = "analysis")]
+#[rstest]
+#[case(LocalFrame::NTW, Matrix3::new(0., 0., 1., 0.6, -0.8, 0., 0.8, 0.6, 0.))]
+#[case(LocalFrame::LVLH, Matrix3::new(0., -1., 0., -1., 0., 0., 0., 0., -1.))]
+#[case(LocalFrame::EQW, Matrix3::new(0., 0., 1., 1., 0., 0., 0., 1., 0.))]
+#[case(LocalFrame::PQW, Matrix3::new(0., 0., 1., 0.8, 0.6, 0., -0.6, 0.8, 0.))]
+fn gh892_local_axes(#[case] frame: LocalFrame, #[case] expected: Matrix3) {
+    // Polar orbit with eccentricity vector (0, 0.48, -0.36).
+    let epoch = Epoch::from_tdb_seconds(0.);
+    let earth = EARTH_ICRS.with_mu_km3_s2(700_000.);
+    let orbit = Orbit::new(0., 0., 7000., 0., -8., 6., epoch, earth);
+    let axes = orbit.dcm3x3_to_inertial(frame).unwrap();
+    assert_abs_diff_eq!(axes.rot_mat, expected, epsilon = 1e-12);
+    assert!(axes.rot_mat_dt.is_none());
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn gh892_apoapsis_transport() {
+    // At apoapsis the velocity turns at 0.002 rad/s and the radius at 0.0005 rad/s.
+    let epoch = Epoch::from_tdb_seconds(0.);
+    let earth = EARTH_ICRS.with_mu_km3_s2(343_000.);
+    let orbit = Orbit::new(7000., 0., 0., 0., 3.5, 0., epoch, earth);
+    let ntw = orbit.dcm_to_inertial(LocalFrame::NTW).unwrap();
+    let lvlh = orbit.dcm_to_inertial(LocalFrame::LVLH).unwrap();
+    let inertial = orbit.dcm_to_inertial(LocalFrame::NTWInertial).unwrap();
+
+    // A 1 km radial offset points along NTW +X and LVLH -Z.
+    let ntw_velocity = ntw.rot_mat_dt.unwrap() * Vector3::x();
+    let lvlh_velocity = lvlh.rot_mat_dt.unwrap() * -Vector3::z();
+    assert_abs_diff_eq!(ntw_velocity, 0.002 * Vector3::y(), epsilon = 1e-12);
+    assert_abs_diff_eq!(lvlh_velocity, 0.0005 * Vector3::y(), epsilon = 1e-12);
+    assert!(inertial.rot_mat_dt.is_none());
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn gh892_undefined_axes() {
+    let epoch = Epoch::from_tdb_seconds(0.);
+    let earth = EARTH_ICRS.with_mu_km3_s2(343_000.);
+    let mut orbit = Orbit::new(7000., 0., 0., 0., 7., 0., epoch, earth);
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::EQW).is_err());
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::PQW).is_err());
+    orbit.velocity_km_s = Vector3::x();
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::NTW).is_err());
 }

@@ -27,7 +27,7 @@ use crate::{
 };
 
 #[cfg(feature = "analysis")]
-use crate::ephemerides::ephemeris::LocalFrame;
+use crate::{ephemerides::ephemeris::LocalFrame, math::unit_vector};
 use core::f64::consts::{PI, TAU};
 use core::fmt;
 use hifitime::{Duration, Epoch, TimeUnits, Unit};
@@ -328,6 +328,16 @@ impl Orbit {
             ((v.norm().powi(2) - self.frame.mu_km3_s2()? / r.norm()) * r - (r.dot(&v)) * v)
                 / self.frame.mu_km3_s2()?,
         )
+    }
+
+    #[cfg(feature = "analysis")]
+    fn local_dcm(&self, axes: [Vector3; 3]) -> DCM {
+        DCM {
+            rot_mat: Matrix3::from_columns(&axes),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        }
     }
 }
 
@@ -647,15 +657,123 @@ impl Orbit {
     #[cfg(feature = "analysis")]
     pub fn dcm_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
         match local_frame {
-            LocalFrame::Inertial => Ok(DCM::identity(
-                self.frame.orientation_id,
-                self.frame.orientation_id,
-            )),
             LocalFrame::RIC => self.dcm_from_ric_to_inertial(),
             LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
             LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
             LocalFrame::TNW => self.dcm_from_tnw_to_inertial(),
+            LocalFrame::NTW => self.dcm_from_ntw_to_inertial(),
+            LocalFrame::LVLH => self.dcm_from_lvlh_to_inertial(),
+            _ => self.dcm3x3_to_inertial(local_frame),
         }
+    }
+
+    /// Returns the instantaneous local axes of an inertial state without transport.
+    ///
+    /// :type local_frame: LocalFrame
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
+        match local_frame {
+            LocalFrame::Inertial => Ok(DCM::identity(
+                self.frame.orientation_id,
+                self.frame.orientation_id,
+            )),
+            LocalFrame::RIC | LocalFrame::RICInertial => self.dcm3x3_from_ric_to_inertial(),
+            LocalFrame::RCN => self.dcm3x3_from_rcn_to_inertial(),
+            LocalFrame::VNC | LocalFrame::VNCInertial => self.dcm3x3_from_vnc_to_inertial(),
+            LocalFrame::TNW | LocalFrame::TNWInertial => self.dcm3x3_from_tnw_to_inertial(),
+            LocalFrame::NTW | LocalFrame::NTWInertial => self.dcm3x3_from_ntw_to_inertial(),
+            LocalFrame::LVLH | LocalFrame::LVLHInertial => self.dcm3x3_from_lvlh_to_inertial(),
+            LocalFrame::EQW => self.dcm3x3_from_eqw_to_inertial(),
+            LocalFrame::PQW => self.dcm3x3_from_pqw_to_inertial(),
+        }
+    }
+
+    /// Builds the NTW DCM including the two-body rotating-frame transport term.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let mut dcm = self.dcm3x3_from_ntw_to_inertial()?;
+        let rate = self.frame.mu_km3_s2()? * self.hmag()?
+            / (self.radius_km.norm().powi(3) * self.velocity_km_s.norm_squared());
+        let n = dcm.rot_mat.column(0).into_owned();
+        let t = dcm.rot_mat.column(1).into_owned();
+        dcm.rot_mat_dt = Some(Matrix3::from_columns(&[
+            rate * t,
+            -rate * n,
+            Vector3::zeros(),
+        ]));
+        Ok(dcm)
+    }
+
+    /// Builds the DCM from NTW to the state's inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
+        let t = unit_vector(self.velocity_km_s, "NTW requires nonzero velocity")?;
+        let n = t.cross(&h);
+        Ok(self.local_dcm([n, t, h]))
+    }
+
+    /// Builds the LVLH DCM including the rotating-frame transport term.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let mut dcm = self.dcm3x3_from_lvlh_to_inertial()?;
+        let rate = self.hmag()? / self.radius_km.norm_squared();
+        let x = dcm.rot_mat.column(0).into_owned();
+        let z = dcm.rot_mat.column(2).into_owned();
+        dcm.rot_mat_dt = Some(Matrix3::from_columns(&[
+            rate * z,
+            Vector3::zeros(),
+            -rate * x,
+        ]));
+        Ok(dcm)
+    }
+
+    /// Builds the DCM from LVLH to the state's inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
+        let z = -unit_vector(self.radius_km, "LVLH requires nonzero radius")?;
+        let y = -h;
+        let x = y.cross(&z);
+        Ok(self.local_dcm([x, y, z]))
+    }
+
+    /// Builds the DCM from EQW to the state's inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_eqw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
+        let e = unit_vector(Vector3::z().cross(&h), "undefined ascending node")?;
+        let q = h.cross(&e);
+        Ok(self.local_dcm([e, q, h]))
+    }
+
+    /// Builds the DCM from PQW to the state's inertial frame.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_pqw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
+        let eccentricity = self.evec()?;
+        if eccentricity.norm() < ECC_EPSILON {
+            return Err(PhysicsError::Circular {
+                action: "define PQW periapsis",
+                limit: ECC_EPSILON,
+            });
+        }
+        let p = unit_vector(eccentricity, "PQW requires a defined periapsis")?;
+        let q = h.cross(&p);
+        Ok(self.local_dcm([p, q, h]))
     }
 
     /// Creates a new Orbit around the provided Celestial or Geoid frame from the Keplerian orbital elements.

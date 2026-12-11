@@ -20,12 +20,139 @@ use pyo3::prelude::*;
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 #[cfg_attr(feature = "metaload", derive(serde_dhall::StaticType))]
+/// Orbit-relative frames from the [SANA registry](https://sanaregistry.org/r/orbit_relative_reference_frames/).
+///
+/// Let R be the unit radius, V the unit velocity, H the unit orbital normal,
+/// E the unit ascending-node direction, and P the unit periapsis direction.
+///
+/// | Frame | X | Y | Z |
+/// | --- | --- | --- | --- |
+/// | RSW (RIC/RTN/RCN) | R | H × R | H |
+/// | VNC | V | H | V × H |
+/// | TNW | V | H × V | H |
+/// | NTW | V × H | V | H |
+/// | EQW | E | H × E | H |
+/// | PQW | P | H × P | H |
+///
+/// Bare names rotate under the two-body assumption, except EQW and PQW.
+/// Quasi-inertial variants omit transport. The input state must be inertial.
+/// EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
+/// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN.
+#[non_exhaustive]
 pub enum LocalFrame {
     Inertial,
+    #[serde(alias = "RSW", alias = "RTN")]
     RIC,
     VNC,
     RCN,
     TNW,
+    NTW,
+    /// SANA LVLH: X along track, Y opposite angular momentum, Z nadir.
+    LVLH,
+    #[serde(rename = "EQW_INERTIAL", alias = "EQW")]
+    EQW,
+    #[serde(rename = "PQW_INERTIAL", alias = "PQW")]
+    PQW,
+    #[serde(
+        rename = "RSW_INERTIAL",
+        alias = "RIC_INERTIAL",
+        alias = "RTN_INERTIAL"
+    )]
+    RICInertial,
+    #[serde(rename = "VNC_INERTIAL")]
+    VNCInertial,
+    #[serde(rename = "TNW_INERTIAL")]
+    TNWInertial,
+    #[serde(rename = "NTW_INERTIAL")]
+    NTWInertial,
+    #[serde(rename = "LVLH_INERTIAL")]
+    LVLHInertial,
+}
+
+impl LocalFrame {
+    pub(crate) fn ccsds_token(self, inertial: &str) -> &str {
+        match self {
+            Self::Inertial => inertial,
+            Self::RIC | Self::RCN => "RTN",
+            _ => self.name(),
+        }
+    }
+
+    /// Whether a state transformation must include the rotating-axis transport term.
+    pub const fn is_rotating(self) -> bool {
+        matches!(
+            self,
+            Self::RIC | Self::RCN | Self::VNC | Self::TNW | Self::NTW | Self::LVLH
+        )
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Inertial => "INERTIAL",
+            Self::RIC => "RSW",
+            Self::RCN => "RCN",
+            Self::VNC => "VNC",
+            Self::TNW => "TNW",
+            Self::NTW => "NTW",
+            Self::LVLH => "LVLH",
+            Self::EQW => "EQW_INERTIAL",
+            Self::PQW => "PQW_INERTIAL",
+            Self::RICInertial => "RSW_INERTIAL",
+            Self::VNCInertial => "VNC_INERTIAL",
+            Self::TNWInertial => "TNW_INERTIAL",
+            Self::NTWInertial => "NTW_INERTIAL",
+            Self::LVLHInertial => "LVLH_INERTIAL",
+        }
+    }
+}
+
+impl fmt::Display for LocalFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl core::str::FromStr for LocalFrame {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_uppercase().as_str() {
+            "INERTIAL" => Ok(Self::Inertial),
+            "RIC" | "RSW" | "RTN" => Ok(Self::RIC),
+            "RCN" => Ok(Self::RCN),
+            "VNC" => Ok(Self::VNC),
+            "TNW" => Ok(Self::TNW),
+            "NTW" => Ok(Self::NTW),
+            "LVLH" => Ok(Self::LVLH),
+            "EQW" | "EQW_INERTIAL" => Ok(Self::EQW),
+            "PQW" | "PQW_INERTIAL" => Ok(Self::PQW),
+            "RIC_INERTIAL" | "RSW_INERTIAL" | "RTN_INERTIAL" => Ok(Self::RICInertial),
+            "VNC_INERTIAL" => Ok(Self::VNCInertial),
+            "TNW_INERTIAL" => Ok(Self::TNWInertial),
+            "NTW_INERTIAL" => Ok(Self::NTWInertial),
+            "LVLH_INERTIAL" => Ok(Self::LVLHInertial),
+            _ => Err(format!("unsupported local frame `{value}`")),
+        }
+    }
+}
+
+#[cfg(feature = "python")]
+#[pymethods]
+impl LocalFrame {
+    /// Parses a local frame name.
+    ///
+    /// :type value: str
+    /// :rtype: LocalFrame
+    #[staticmethod]
+    fn from_name(value: &str) -> PyResult<Self> {
+        value
+            .parse()
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
