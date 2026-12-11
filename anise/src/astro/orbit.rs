@@ -711,7 +711,10 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let h = unit_vector(
+            self.hvec()?,
+            "local frame requires nonzero angular momentum",
+        )?;
         let t = unit_vector(self.velocity_km_s, "NTW requires nonzero velocity")?;
         let n = t.cross(&h);
         Ok(DCM {
@@ -748,7 +751,10 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let h = unit_vector(
+            self.hvec()?,
+            "local frame requires nonzero angular momentum",
+        )?;
         let z = -unit_vector(self.radius_km, "LVLH requires nonzero radius")?;
         let y = -h;
         let x = y.cross(&z);
@@ -766,8 +772,14 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_eqw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
-        let e = unit_vector(Vector3::z().cross(&h), "EQW is undefined for equatorial orbits")?;
+        let h = unit_vector(
+            self.hvec()?,
+            "local frame requires nonzero angular momentum",
+        )?;
+        let e = unit_vector(
+            Vector3::z().cross(&h),
+            "EQW is undefined for equatorial orbits",
+        )?;
         let q = h.cross(&e);
         Ok(DCM {
             rot_mat: Matrix3::from_columns(&[e, q, h]),
@@ -783,7 +795,10 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_pqw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "local frame requires nonzero angular momentum")?;
+        let h = unit_vector(
+            self.hvec()?,
+            "local frame requires nonzero angular momentum",
+        )?;
         let eccentricity = self.evec()?;
         if eccentricity.norm() < ECC_EPSILON {
             return Err(PhysicsError::Circular {
