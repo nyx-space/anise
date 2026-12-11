@@ -594,6 +594,38 @@ fn local_frame_transport() {
 
 #[cfg(feature = "analysis")]
 #[test]
+fn eccentric_local_frame_transport() {
+    let mut earth = Frame::new(399, 1);
+    earth.mu_km3_s2 = Some(343_000.);
+    let orbit = Orbit::new(
+        7000.,
+        0.,
+        0.,
+        0.,
+        3.5,
+        0.,
+        Epoch::from_tdb_seconds(0.),
+        earth,
+    );
+
+    // At apoapsis, gravity turns the velocity at 0.002 rad/s,
+    // while the radius turns at 0.0005 rad/s.
+    let ntw = orbit.dcm_to_inertial(LocalFrame::NTW).unwrap();
+    let lvlh = orbit.dcm_to_inertial(LocalFrame::LVLH).unwrap();
+    assert_abs_diff_eq!(
+        ntw.state_dcm() * Vector6::new(1., 0., 0., 0., 0., 0.),
+        Vector6::new(1., 0., 0., 0., 0.002, 0.),
+        epsilon = 1e-12
+    );
+    assert_abs_diff_eq!(
+        lvlh.state_dcm() * Vector6::new(0., 0., -1., 0., 0., 0.),
+        Vector6::new(1., 0., 0., 0., 0.0005, 0.),
+        epsilon = 1e-12
+    );
+}
+
+#[cfg(feature = "analysis")]
+#[test]
 fn undefined_local_frames() {
     let mut earth = Frame::new(399, 1);
     earth.mu_km3_s2 = Some(343_000.);
