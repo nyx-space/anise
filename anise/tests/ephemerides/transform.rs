@@ -16,7 +16,11 @@ use anise::constants::frames::{
 use anise::constants::orientations::ITRF93;
 use anise::math::Vector3;
 #[cfg(feature = "analysis")]
-use anise::{ephemerides::ephemeris::LocalFrame, math::{Matrix3, Vector6}};
+
+use anise::{
+    ephemerides::ephemeris::LocalFrame,
+    math::{Matrix3, Vector6},
+};
 #[cfg(feature = "analysis")]
 use approx::assert_abs_diff_eq;
 use anise::prelude::*;
@@ -528,7 +532,16 @@ fn local_frame_axes(#[case] frame: LocalFrame, #[case] expected: Matrix3) {
     let mut earth = Frame::new(399, 1);
     earth.mu_km3_s2 = Some(700_000.);
     // Polar orbit with eccentricity vector (0, 0.48, -0.36).
-    let orbit = Orbit::new(0., 0., 7000., 0., -8., 6., Epoch::from_tdb_seconds(0.), earth);
+    let orbit = Orbit::new(
+        0.,
+        0.,
+        7000.,
+        0.,
+        -8.,
+        6.,
+        Epoch::from_tdb_seconds(0.),
+        earth,
+    );
 
     assert_abs_diff_eq!(
         orbit.dcm3x3_to_inertial(frame).unwrap().rot_mat,
@@ -544,7 +557,16 @@ fn local_frame_transport() {
 
     let mut earth = Frame::new(399, 1);
     earth.mu_km3_s2 = Some(343_000.);
-    let orbit = Orbit::new(7000., 0., 0., 0., 7., 0., Epoch::from_tdb_seconds(0.), earth);
+    let orbit = Orbit::new(
+        7000.,
+        0.,
+        0.,
+        0.,
+        7.,
+        0.,
+        Epoch::from_tdb_seconds(0.),
+        earth,
+    );
     let radial = Vector6::new(1., 0., 0., 0., 0., 0.);
     // A 1 km radial offset in a circular orbit rotating at 0.001 rad/s.
     let expected = Vector6::new(1., 0., 0., 0., 0.001, 0.);
@@ -560,8 +582,15 @@ fn local_frame_transport() {
             local_frame: LocalFrame::NTW,
         }),
     };
-    let covar = record.covar_in_frame(LocalFrame::Inertial).unwrap().unwrap();
-    assert_abs_diff_eq!(covar.matrix, expected * expected.transpose(), epsilon = 1e-9);
+    let covar = record
+        .covar_in_frame(LocalFrame::Inertial)
+        .unwrap()
+        .unwrap();
+    assert_abs_diff_eq!(
+        covar.matrix,
+        expected * expected.transpose(),
+        epsilon = 1e-9
+    );
 }
 
 #[cfg(feature = "analysis")]
@@ -569,7 +598,16 @@ fn local_frame_transport() {
 fn undefined_local_frames() {
     let mut earth = Frame::new(399, 1);
     earth.mu_km3_s2 = Some(343_000.);
-    let mut orbit = Orbit::new(7000., 0., 0., 0., 7., 0., Epoch::from_tdb_seconds(0.), earth);
+    let mut orbit = Orbit::new(
+        7000.,
+        0.,
+        0.,
+        0.,
+        7.,
+        0.,
+        Epoch::from_tdb_seconds(0.),
+        earth,
+    );
 
     assert!(orbit.dcm3x3_to_inertial(LocalFrame::EQW).is_err());
     assert!(orbit.dcm3x3_to_inertial(LocalFrame::PQW).is_err());
