@@ -36,7 +36,7 @@ use pyo3::prelude::*;
 ///
 /// Bare names select rotating frames, except EQW and PQW, which are
 /// quasi-inertial. Inertial variants omit the rotating-frame transport term.
-/// Rotating variants use the existing two-body finite-difference derivative.
+/// Rotating variants include transport under the two-body assumption.
 /// EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
 /// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN.
 /// Sun-dependent NSW and topocentric SEZ are outside this orbit-only interface.
