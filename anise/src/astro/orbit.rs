@@ -685,23 +685,23 @@ impl Orbit {
         }
     }
 
-    /// Builds the NTW DCM including the rotating-frame transport term.
+    /// Builds the NTW DCM including the two-body rotating-frame transport term.
     /// The state must be expressed in an inertial frame.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
         let mut dcm = self.dcm3x3_from_ntw_to_inertial()?;
-        if let (Ok(pre), Ok(post)) = (
-            self.at_epoch(self.epoch - Unit::Millisecond * 1),
-            self.at_epoch(self.epoch + Unit::Millisecond * 1),
-        ) {
-            dcm.rot_mat_dt = Some(
-                500.0
-                    * (post.dcm3x3_from_ntw_to_inertial()?.rot_mat
-                        - pre.dcm3x3_from_ntw_to_inertial()?.rot_mat),
-            );
-        }
+        let h = self.hvec()?;
+        let rate = self.frame.mu_km3_s2()? * h.norm()
+            / (self.radius_km.norm().powi(3) * self.velocity_km_s.norm_squared());
+        let n = dcm.rot_mat.column(0).into_owned();
+        let t = dcm.rot_mat.column(1).into_owned();
+        dcm.rot_mat_dt = Some(Matrix3::from_columns(&[
+            rate * t,
+            -rate * n,
+            Vector3::zeros(),
+        ]));
         Ok(dcm)
     }
 
@@ -732,16 +732,14 @@ impl Orbit {
     #[cfg(feature = "analysis")]
     pub fn dcm_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
         let mut dcm = self.dcm3x3_from_lvlh_to_inertial()?;
-        if let (Ok(pre), Ok(post)) = (
-            self.at_epoch(self.epoch - Unit::Millisecond * 1),
-            self.at_epoch(self.epoch + Unit::Millisecond * 1),
-        ) {
-            dcm.rot_mat_dt = Some(
-                500.0
-                    * (post.dcm3x3_from_lvlh_to_inertial()?.rot_mat
-                        - pre.dcm3x3_from_lvlh_to_inertial()?.rot_mat),
-            );
-        }
+        let rate = self.hmag()? / self.radius_km.norm_squared();
+        let x = dcm.rot_mat.column(0).into_owned();
+        let z = dcm.rot_mat.column(2).into_owned();
+        dcm.rot_mat_dt = Some(Matrix3::from_columns(&[
+            rate * z,
+            Vector3::zeros(),
+            -rate * x,
+        ]));
         Ok(dcm)
     }
 
