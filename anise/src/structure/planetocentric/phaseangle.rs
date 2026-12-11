@@ -28,8 +28,10 @@ pub struct PhaseAngle<const N: usize> {
 }
 
 impl<const N: usize> PhaseAngle<N> {
+    /// Builds a phase angle from the SPICE PCK polynomial coefficients, where the linear and
+    /// quadratic terms may be omitted and are then zero (e.g. `BODY616_POLE_RA` in pck00011.tpc).
     pub fn maybe_new(data: &[f64]) -> Option<Self> {
-        if data.len() < 3 || data.len() - 3 > N {
+        if data.is_empty() || data.len().saturating_sub(3) > N {
             return None;
         }
 
@@ -115,6 +117,26 @@ impl<const N: usize> Default for PhaseAngle<N> {
 mod phase_angle_ut {
     use super::{Decode, Encode, Epoch, PhaseAngle};
     use hifitime::{TimeUnits, Unit};
+    #[test]
+    fn linear_only_is_accepted() {
+        // SPICE allows the quadratic term to be omitted, in which case it is zero.
+        let repr = PhaseAngle::<32>::maybe_new(&[40.58, -0.036]).unwrap();
+        assert_eq!(repr.offset_deg, 40.58);
+        assert_eq!(repr.rate_deg, -0.036);
+        assert_eq!(repr.accel_deg, 0.0);
+        assert_eq!(repr.coeffs_count, 0);
+
+        // An offset on its own is enough, but no data at all is not a phase angle.
+        assert_eq!(
+            PhaseAngle::<32>::maybe_new(&[40.58]).unwrap().offset_deg,
+            40.58
+        );
+        assert!(PhaseAngle::<32>::maybe_new(&[]).is_none());
+
+        // More nutation/precession coefficients than the representation can hold is still rejected.
+        assert!(PhaseAngle::<1>::maybe_new(&[1.0, 2.0, 3.0, 4.0, 5.0]).is_none());
+    }
+
     #[test]
     fn zero_repr() {
         let repr = PhaseAngle::<32> {

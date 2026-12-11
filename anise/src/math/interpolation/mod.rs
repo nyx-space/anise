@@ -12,10 +12,10 @@ mod chebyshev;
 mod hermite;
 mod lagrange;
 
-pub use chebyshev::{chebyshev_eval, chebyshev_eval_poly};
-pub use hermite::hermite_eval;
+pub use chebyshev::{chebyshev_eval, chebyshev_eval_no_deriv};
+pub use hermite::{hermite_eval, hermite_eval_no_deriv};
 use hifitime::Epoch;
-pub use lagrange::lagrange_eval;
+pub use lagrange::{lagrange_eval, lagrange_eval_no_deriv};
 use snafu::Snafu;
 
 use crate::errors::{DecodingError, MathError};

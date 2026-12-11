@@ -341,6 +341,12 @@ class Almanac:
         A value in between means that the back object is partially hidden from the observser (i.e. _penumbra_ if the back object is the Sun).
         Refer to the [MathSpec](https://nyxspace.com/nyxspace/MathSpec/celestial/eclipse/) for modeling details."""
 
+    def position_to_parent(
+        self, source_ephem_id: typing.Any, epoch: time.Epoch
+    ) -> astro.Orbit:
+        """Returns the position of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
+        Important: the Orbit's velocity will be zeroed in this call."""
+
     def report_event_arcs(
         self,
         state_spec: analysis.StateSpec,
@@ -485,8 +491,8 @@ class Almanac:
 
     def state_of(
         self,
-        object_id: int,
-        observer: astro.Frame,
+        target_id: int,
+        observer_frame: astro.Frame,
         epoch: time.Epoch,
         ab_corr: typing.Optional[Aberration] = None,
     ) -> astro.Orbit:
@@ -494,6 +500,24 @@ class Almanac:
 
         # Note
         The units will be those of the underlying ephemeris data (typically km and km/s)"""
+
+    def state_of_many(
+        self,
+        target_id: typing.Any,
+        observer: astro.Frame,
+        time_series: time.TimeSeries,
+        ab_corr: typing.Optional[Aberration] = None,
+        suppress_error: typing.Optional[bool] = None,
+    ) -> typing.List[astro.Orbit]:
+        """Returns a chronologically sorted list of the Cartesian states that transform the `from_frame` to the `to_frame` for each epoch of the time series, computed in parallel under the hood.
+        Note: if any transformation fails, the error will be printed to the stderr.
+
+        Refer to [transform] for details."""
+
+    def state_to_parent(
+        self, source_ephem_id: typing.Any, epoch: time.Epoch
+    ) -> astro.Orbit:
+        """Returns the state of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac."""
 
     def sun_angle_deg(
         self, target_id: int, observer_id: int, epoch: time.Epoch, ab_corr: Aberration
@@ -611,49 +635,6 @@ Obs. -- Target
         ab_corr: typing.Optional[Aberration] = None,
     ) -> astro.Orbit:
         """Returns the provided state as seen from the observer frame, given the aberration."""
-
-    def translate(
-        self,
-        target_frame: astro.Frame,
-        observer_frame: astro.Frame,
-        epoch: time.Epoch,
-        ab_corr: typing.Optional[Aberration] = None,
-    ) -> astro.Orbit:
-        """Returns the Cartesian state of the target frame as seen from the observer frame at the provided epoch, and optionally given the aberration correction.
-
-        # SPICE Compatibility
-        This function is the SPICE equivalent of spkezr: `spkezr(TARGET_ID, EPOCH_TDB_S, ORIENTATION_ID, ABERRATION, OBSERVER_ID)`
-        In ANISE, the TARGET_ID and ORIENTATION are provided in the first argument (TARGET_FRAME), as that frame includes BOTH
-        the target ID and the orientation of that target. The EPOCH_TDB_S is the epoch in the TDB time system, which is computed
-        in ANISE using Hifitime. THe ABERRATION is computed by providing the optional Aberration flag. Finally, the OBSERVER
-        argument is replaced by OBSERVER_FRAME: if the OBSERVER_FRAME argument has the same orientation as the TARGET_FRAME, then this call
-        will return exactly the same data as the spkerz SPICE call.
-
-        # Warning
-        This function only performs the translation and no rotation whatsoever. Use the `transform` function instead to include rotations.
-
-        # Note
-        This function performs a recursion of no more than twice the [MAX_TREE_DEPTH]."""
-
-    def translate_geometric(
-        self, target_frame: astro.Frame, observer_frame: astro.Frame, epoch: time.Epoch
-    ) -> astro.Orbit:
-        """Returns the geometric position vector, velocity vector, and acceleration vector needed to translate the `from_frame` to the `to_frame`, where the distance is in km, the velocity in km/s, and the acceleration in km/s^2."""
-
-    def translate_to(
-        self,
-        state: astro.Orbit,
-        observer_frame: astro.Frame,
-        ab_corr: typing.Optional[Aberration] = None,
-    ) -> astro.Orbit:
-        """Translates the provided Cartesian state into the requested observer frame
-
-        **WARNING:** This function only performs the translation and no rotation _whatsoever_. Use the `transform_to` function instead to include rotations."""
-
-    def translate_to_parent(
-        self, source: astro.Frame, epoch: time.Epoch
-    ) -> astro.Orbit:
-        """Performs the GEOMETRIC translation to the parent. Use translate_from_to for aberration."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
@@ -890,4 +871,4 @@ class PyReportScalars:
 def exec_gui() -> typing.Any: ...
 
 __author__: str = "Christopher Rabotin <christopher.rabotin@gmail.com>"
-__version__: str = "1.0.0-beta"
+__version__: str = "1.0.0-rc"

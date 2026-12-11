@@ -79,12 +79,13 @@ fn lro_camera_fov_from_instrument(almanac: Almanac) {
         almanac.instrument_from_name("LRO Camera").unwrap()
     );
 
-    let lro_frame = Frame::new(-85, ICRS);
+    const LRO_ID: i32 = -85;
+
     let start = almanac.spk_domain(-85).unwrap().0;
     let epoch = start + Unit::Day * 15;
     // Fetch the state of the vehicle in the Moon IAU frame
     let lro_state = almanac
-        .transform(lro_frame, IAU_MOON_FRAME, epoch, None)
+        .state_of(LRO_ID, IAU_MOON_FRAME, epoch, None)
         .unwrap();
 
     let mut dcm_ric_to_inertial = lro_state.dcm3x3_from_ric_to_inertial().unwrap();
@@ -284,7 +285,7 @@ fn lro_camera_fov_from_analysis(mut almanac: Almanac) {
             z: 0.0,
         }),
         primary_vec: Box::new(VectorExpr::Velocity(StateSpec {
-            target_frame: FrameSpec::Loaded(MOON_ICRS),
+            target_id: MOON,
             observer_frame: FrameSpec::Loaded(lro_frame),
             ab_corr: None,
         })),
@@ -294,7 +295,7 @@ fn lro_camera_fov_from_analysis(mut almanac: Almanac) {
             z: -1.0,
         }),
         secondary_vec: Box::new(VectorExpr::Radius(StateSpec {
-            target_frame: FrameSpec::Loaded(MOON_ICRS),
+            target_id: MOON,
             observer_frame: FrameSpec::Loaded(lro_frame),
             ab_corr: None,
         })),
@@ -317,7 +318,7 @@ fn lro_camera_fov_from_analysis(mut almanac: Almanac) {
     let events = almanac
         .report_event_arcs(
             &StateSpec {
-                target_frame: FrameSpec::Loaded(lro_frame),
+                target_id: -85,
                 observer_frame: FrameSpec::Loaded(iau_moon),
                 ab_corr: None,
             },
