@@ -1242,11 +1242,19 @@ impl Orbit {
         Ok(me)
     }
 
-    /// Returns the argument of periapsis in degrees
+    /// Returns the argument of periapsis in degrees.
+    /// For equatorial orbits, measure periapsis from +X in the direction of motion.
     ///
     /// :rtype: float
     pub fn aop_deg(&self) -> PhysicsResult<f64> {
-        let n = Vector3::new(0.0, 0.0, 1.0).cross(&self.hvec()?);
+        let h = self.hvec()?;
+        let n = Vector3::z().cross(&h);
+        if n.norm() == 0.0 && h.z != 0.0 && self.ecc()? >= ECC_EPSILON {
+            // RAAN is zero for equatorial orbits. Preserve the direction of periapsis.
+            let e = self.evec()?;
+            let y = if h.z > 0.0 { e.y } else { -e.y };
+            return Ok(between_0_360(y.atan2(e.x).to_degrees()));
+        }
         let cos_aop = n.dot(&self.evec()?) / (n.norm() * self.ecc()?);
         let aop = cos_aop.acos();
         if aop.is_nan() {
