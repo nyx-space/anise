@@ -253,15 +253,6 @@ impl EphemerisSegmentView<'_> {
 
         match interpolation {
             DataType::Type9LagrangeUnequalStep => {
-                // for i in 0..6 {
-                //     let ys = states
-                //         .iter()
-                //         .map(|record| record.orbit.to_cartesian_pos_vel()[i])
-                //         .collect::<Vec<_>>();
-                //     let (value, _) = lagrange_eval(&xs, &ys, epoch.to_tdb_seconds())
-                //         .context(EphemInterpolationSnafu)?;
-                //     orbit_data[i] = value;
-                // }
                 let (pos_km, vel_km_s) =
                     lagrange_eval_state::<true>(&xs, &states, epoch.to_tdb_seconds())
                         .context(EphemInterpolationSnafu)?;

@@ -392,7 +392,7 @@ impl Frame {
     ///
     /// :type other: Frame
     /// :rtype: bool
-    pub fn ids_match(&self, other: Self) -> bool {
+    pub const fn ids_match(&self, other: Self) -> bool {
         self.ephemeris_id == other.ephemeris_id && self.orientation_id == other.orientation_id
     }
 

@@ -93,19 +93,14 @@ impl Almanac {
             .translate(target_id, observer, epoch, true, ab_corr)
             .context(EphemerisSnafu { action: "state of" })?;
 
-        if state.frame.ids_match(observer) {
-            // Early return to skip the identity rotation
-            Ok(state)
-        } else {
-            // Rotate
-            let dcm = self
-                .rotate(state.frame, observer, epoch)
-                .context(OrientationSnafu { action: "state of" })?;
+        // Rotate
+        let dcm = self
+            .rotate(state.frame, observer, epoch)
+            .context(OrientationSnafu { action: "state of" })?;
 
-            (dcm * state)
-                .context(OrientationPhysicsSnafu {})
-                .context(OrientationSnafu { action: "state of" })
-        }
+        (dcm * state)
+            .context(OrientationPhysicsSnafu {})
+            .context(OrientationSnafu { action: "state of" })
     }
 
     /// Returns the Cartesian state with velocity set to ZERO of the object as seen from the provided observer frame.
@@ -126,23 +121,18 @@ impl Almanac {
                 action: "position of",
             })?;
 
-        if state.frame.ids_match(observer) {
-            // Early return to skip the identity rotation
-            Ok(state)
-        } else {
-            // Rotate
-            let dcm = self
-                .rotate(state.frame, observer, epoch)
-                .context(OrientationSnafu {
-                    action: "position of",
-                })?;
+        // Rotate
+        let dcm = self
+            .rotate(state.frame, observer, epoch)
+            .context(OrientationSnafu {
+                action: "position of",
+            })?;
 
-            (dcm * state)
-                .context(OrientationPhysicsSnafu {})
-                .context(OrientationSnafu {
-                    action: "position of",
-                })
-        }
+        (dcm * state)
+            .context(OrientationPhysicsSnafu {})
+            .context(OrientationSnafu {
+                action: "position of",
+            })
     }
 
     /// Alias fo SPICE's `spkezr` where the inputs must be the NAIF IDs of the objects and frames with the caveat that the aberration is moved to the last positional argument.

@@ -349,6 +349,7 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
                 }
             }
         } else if self.index_complete {
+            // Skip the slow looping if we know all of the summaries were ordered.
             Err(DAFError::InterpolationDataErrorFromId {
                 kind: R::NAME,
                 id,
