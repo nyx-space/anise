@@ -1,8 +1,11 @@
 from __future__ import annotations
-from anise import analysis
-from anise import astro
-from anise import rotation
-from anise import time
+from anise import analysis as analysis
+from anise import astro as astro
+from anise import constants as constants
+from anise import rotation as rotation
+from anise import time as time
+from anise import utils as utils
+from anise.analysis import ReportScalars as PyReportScalars
 import numpy
 import typing
 
@@ -30,9 +33,6 @@ class Aberration:
     stellar: bool
     transmit_mode: bool
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(cls, name: str) -> Aberration:
         """Represents the aberration correction options in ANISE.
 
@@ -52,22 +52,22 @@ class Aberration:
         The validation test `validate_jplde_de440s_aberration_lt` checks 101,000 pairs of ephemeris computations and shows that the unconverged Light Time computation matches the SPICE computations almost all the time.
         More specifically, the 99th percentile of error is less than 5 meters, the 75th percentile is less than one meter, and the median error is less than 2 millimeters."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -79,9 +79,6 @@ class Aberration:
 @typing.final
 class Almanac:
     """An Almanac contains all of the loaded SPICE and ANISE data. It is the context for all computations."""
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(cls, path: str) -> Almanac:
         """An Almanac contains all of the loaded SPICE and ANISE data. It is the context for all computations."""
@@ -194,11 +191,13 @@ class Almanac:
 
         Original code from GMAT, <https://github.com/ChristopherRabotin/GMAT/blob/GMAT-R2022a/src/gmatutil/util/CalculationUtilities.cpp#L209-L219>"""
 
-    def bpc_domain(self, id: int) -> typing.Tuple:
+    def bpc_domain(self, id: int) -> tuple[time.Epoch, time.Epoch]:
         """Returns the applicable domain of the request id, i.e. start and end epoch that the provided id has loaded data."""
 
-    def bpc_domain_and_gap(self, id: typing.Any) -> typing.Any: ...
-    def bpc_domains(self) -> typing.Dict:
+    def bpc_domain_and_gap(self, id: int) -> tuple[time.Epoch, time.Epoch, bool]:
+        """Returns the applicable domain of the request id and whether there is a gap in coverage."""
+
+    def bpc_domains(self) -> dict[int, tuple[time.Epoch, time.Epoch]]:
         """Returns a map of each loaded BPC ID to its domain validity.
 
         # Warning
@@ -239,18 +238,18 @@ class Almanac:
     def frame_info(self, uid: astro.Frame) -> astro.Frame:
         """Returns the frame information (gravitational param, shape) as defined in this Almanac from an empty frame"""
 
-    @staticmethod
-    def from_ccsds_oem_file(path: str, naif_id: int) -> Almanac:
+    @classmethod
+    def from_ccsds_oem_file(cls, path: str, naif_id: int) -> Almanac:
         """Initializes a new Almanac from a file path to CCSDS OEM file, after converting to to SPICE SPK/BSP"""
 
-    @staticmethod
-    def from_meta(path: str, autodelete: typing.Optional[bool] = None) -> Almanac:
+    @classmethod
+    def from_meta(cls, path: str, autodelete: typing.Optional[bool] = None) -> Almanac:
         """Loads the provided path as a MetaAlmanac Dhall file and attempts to load that MetaAlmanac, returning an error if the loading failed.
         Refer to MetaAlmanac.process for details."""
 
     def insert_location(
         self, location: LocationDhallSetEntry, replace: typing.Optional[bool] = None
-    ) -> typing.Any:
+    ) -> None:
         """Inserts the provided location info, as a DhallSetEntry, into the Almanac. Use this to build a location kernel in memory.
         Set the optional parameter `replace` to True to replace any preexisting location with this ID.
         If replace is unset or false, and the location ID is already taken, this function will raise an error."""
@@ -299,7 +298,7 @@ class Almanac:
         spacecraft: typing.Optional[bool] = None,
         eulerparams: typing.Optional[bool] = None,
         locations: typing.Optional[bool] = None,
-    ) -> list:
+    ) -> list[str]:
         """Returns the list of loaded kernels"""
 
     def load(self, path: str) -> Almanac:
@@ -342,7 +341,7 @@ class Almanac:
         Refer to the [MathSpec](https://nyxspace.com/nyxspace/MathSpec/celestial/eclipse/) for modeling details."""
 
     def position_to_parent(
-        self, source_ephem_id: typing.Any, epoch: time.Epoch
+        self, source_ephem_id: int, epoch: time.Epoch
     ) -> astro.Orbit:
         """Returns the position of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
         Important: the Orbit's velocity will be zeroed in this call."""
@@ -353,7 +352,7 @@ class Almanac:
         event: analysis.Event,
         start_epoch: time.Epoch,
         end_epoch: time.Epoch,
-    ) -> list:
+    ) -> list[analysis.EventArc]:
         """Report the rising and falling edges/states where the event arc happens.
 
         For example, for a scalar expression less than X, this will report all of the times when the expression falls below X and rises above X.
@@ -365,7 +364,7 @@ class Almanac:
         event: analysis.Event,
         start_epoch: time.Epoch,
         end_epoch: time.Epoch,
-    ) -> list:
+    ) -> list[analysis.EventDetails]:
         """Report all of the states when the provided event happens.
         This method may only be used for equality events, minimum, and maximum events. For spanned events (e.g. Less Than/Greater Than), use report_event_arcs.
 
@@ -383,7 +382,7 @@ class Almanac:
 
     def report_scalars(
         self, report: analysis.ReportScalars, time_series: time.TimeSeries
-    ) -> dict:
+    ) -> dict[str, dict[str, float]]:
         """Report a set of scalar expressions, optionally with aliases, at a fixed time step defined in the TimeSeries."""
 
     def report_visibility_arcs(
@@ -394,7 +393,7 @@ class Almanac:
         end_epoch: time.Epoch,
         sample_rate: time.Duration,
         obstructing_body: typing.Optional[astro.Frame] = None,
-    ) -> list:
+    ) -> list[analysis.VisibilityArc]:
         """Report the list of visibility arcs for the desired location ID."""
 
     def rotate(
@@ -438,10 +437,10 @@ class Almanac:
 
         Refer to [solar_eclipsing] for details."""
 
-    def spacecraft_data_from_id(self, id: int) -> SpacecraftData:
+    def spacecraft_data_from_id(self, id: int) -> astro.SpacecraftData:
         """Returns the SpacecraftData from its ID, searching through all loaded spacecraft datasets in reverse order."""
 
-    def spacecraft_data_from_name(self, name: str) -> SpacecraftData:
+    def spacecraft_data_from_name(self, name: str) -> astro.SpacecraftData:
         """Returns the SpacecraftData from its name, searching through all loaded spacecraft datasets in reverse order."""
 
     def spacecraft_data_ids(self) -> typing.List[int]:
@@ -450,11 +449,13 @@ class Almanac:
     def spacecraft_data_names(self) -> typing.List[str]:
         """Returns a list of all spacecraft data names present in the loaded spacecraft datasets, searching in reverse order of datasets loaded."""
 
-    def spk_domain(self, id: int) -> typing.Tuple:
+    def spk_domain(self, id: int) -> tuple[time.Epoch, time.Epoch]:
         """Returns the applicable domain of the request id, i.e. start and end epoch that the provided id has loaded data."""
 
-    def spk_domain_and_gap(self, id: typing.Any) -> typing.Any: ...
-    def spk_domains(self) -> typing.Dict:
+    def spk_domain_and_gap(self, id: int) -> tuple[time.Epoch, time.Epoch, bool]:
+        """Returns the applicable domain of the request id and whether there is a gap in coverage."""
+
+    def spk_domains(self) -> dict[int, tuple[time.Epoch, time.Epoch]]:
         """Returns a map of each loaded SPK ID to its domain validity.
 
         # Warning
@@ -503,7 +504,7 @@ class Almanac:
 
     def state_of_many(
         self,
-        target_id: typing.Any,
+        target_id: int,
         observer: astro.Frame,
         time_series: time.TimeSeries,
         ab_corr: typing.Optional[Aberration] = None,
@@ -514,9 +515,7 @@ class Almanac:
 
         Refer to [transform] for details."""
 
-    def state_to_parent(
-        self, source_ephem_id: typing.Any, epoch: time.Epoch
-    ) -> astro.Orbit:
+    def state_to_parent(self, source_ephem_id: int, epoch: time.Epoch) -> astro.Orbit:
         """Returns the state of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac."""
 
     def sun_angle_deg(
@@ -647,15 +646,8 @@ class LocationDataSet:
     """A wrapper around a location dataset kernel (PyO3 does not handle type aliases).
     Use this class to load and unload kernels. Manipulate using its LocationDhallSet representation."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> LocationDataSet:
-        """A wrapper around a location dataset kernel (PyO3 does not handle type aliases).
-        Use this class to load and unload kernels. Manipulate using its LocationDhallSet representation."""
-
-    @staticmethod
-    def load(path: str) -> LocationDataSet:
+    @classmethod
+    def load(cls, path: str) -> LocationDataSet:
         """Loads a Location Dataset kernel from the provided path"""
 
     def save_as(self, path: str, overwrite: typing.Optional[bool] = False) -> None:
@@ -668,23 +660,20 @@ class LocationDataSet:
 class LocationDhallSet:
     """A Dhall-serializable Location DataSet that serves as an optional intermediate to the LocationDataSet kernels."""
 
-    data: list
+    data: list[LocationDhallSetEntry]
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, data: list) -> LocationDhallSet:
+    def __new__(cls, data: list[LocationDhallSetEntry]) -> LocationDhallSet:
         """A Dhall-serializable Location DataSet that serves as an optional intermediate to the LocationDataSet kernels."""
 
     def dumps(self) -> str:
         """Returns the Dhall representation of this LocationDhallSet. Equivalent to to_dhall."""
 
-    @staticmethod
-    def from_dhall(repr: str) -> LocationDhallSet:
+    @classmethod
+    def from_dhall(cls, repr: str) -> LocationDhallSet:
         """Loads this Location dataset from its Dhall representation as a string"""
 
-    @staticmethod
-    def loads(repr: str) -> LocationDhallSet:
+    @classmethod
+    def loads(cls, repr: str) -> LocationDhallSet:
         """Loads this Location dataset from its Dhall representation as a string. Equivalent to from_dhall."""
 
     def to_dataset(self) -> LocationDataSet:
@@ -697,12 +686,9 @@ class LocationDhallSet:
 class LocationDhallSetEntry:
     """Entry of a Location Dhall set"""
 
-    alias: str
-    id: int
+    alias: str | None
+    id: int | None
     value: astro.Location
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(
         cls,
@@ -722,10 +708,7 @@ class MetaAlmanac:
     If it does not match, the file will be downloaded again. If no CRC32 is provided but the file exists, then the MetaAlmanac will fetch the remote file and overwrite the existing file.
     The downloaded path will be stored in the "AppData" folder."""
 
-    files: typing.List
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    files: list[MetaFile]
 
     def __new__(cls, maybe_path: typing.Optional[str] = None) -> MetaAlmanac:
         """A structure to set up an Almanac, with automatic downloading, local storage, checksum checking, and more.
@@ -739,12 +722,12 @@ class MetaAlmanac:
     def dumps(self) -> str:
         """Dumps the configured Meta Almanac into a Dhall string. Equivalent to to_dhall()."""
 
-    @staticmethod
-    def from_dhall(repr: str) -> MetaAlmanac:
+    @classmethod
+    def from_dhall(cls, repr: str) -> MetaAlmanac:
         """Loads this Meta Almanac from its Dhall string representation"""
 
-    @staticmethod
-    def latest(autodelete: typing.Optional[bool] = None) -> Almanac:
+    @classmethod
+    def latest(cls, autodelete: typing.Optional[bool] = None) -> Almanac:
         """Returns an Almanac loaded from the latest NAIF data via the `default` MetaAlmanac.
         The MetaAlmanac will download the DE440s.bsp file, the PCK0008.PCA, the full Moon Principal Axis BPC (moon_pa_de440_200625) and the latest high precision Earth kernel from JPL.
 
@@ -761,8 +744,8 @@ class MetaAlmanac:
 
         Set `autodelete` to true to delete lock file if a dead lock is detected after 10 seconds."""
 
-    @staticmethod
-    def loads(s: str) -> MetaAlmanac:
+    @classmethod
+    def loads(cls, s: str) -> MetaAlmanac:
         """Loads the provided string as a Dhall configuration to build a MetaAlmanac"""
 
     def process(self, autodelete: typing.Optional[bool] = None) -> Almanac:
@@ -775,22 +758,22 @@ class MetaAlmanac:
     def to_dhall(self) -> str:
         """Serializes the configurated Meta Almanac into a Dhall string. Equivalent to dumps()."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -807,11 +790,8 @@ class MetaFile:
     Prior to loading a remote resource, if the local resource exists, its CRC32 will be computed: if it matches the CRC32 of this instance of MetaFile,
     then the file will not be downloaded a second time."""
 
-    crc32: int
+    crc32: int | None
     uri: str
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(cls, uri: str, crc32: typing.Optional[int] = None) -> MetaFile:
         """MetaFile allows downloading a remote file from a URL (http, https only), and interpolation of paths in environment variable using the Dhall syntax `env:MY_ENV_VAR`.
@@ -825,22 +805,22 @@ class MetaFile:
 
         This function modified `self` and changes the URI to be the path to the downloaded file."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -849,26 +829,8 @@ class MetaFile:
     def __str__(self) -> str:
         """Return str(self)."""
 
-@typing.final
-class PyReportScalars:
-    """A basic report builder that can be serialized seperately from the execution.
-    The scalars must be a tuple of (ScalarExpr, String) where the String is the alias (optional)."""
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, scalars: list, state_spec: analysis.StateSpec) -> PyReportScalars:
-        """A basic report builder that can be serialized seperately from the execution.
-        The scalars must be a tuple of (ScalarExpr, String) where the String is the alias (optional)."""
-
-    @staticmethod
-    def from_s_expr(expr: str) -> analysis.ReportScalars:
-        """Convert the S-Expression to a report builder"""
-
-    def to_s_expr(self) -> str:
-        """Converts this report builder to its S-Expression"""
-
-def exec_gui() -> typing.Any: ...
+def exec_gui() -> None:
+    """Launches the ANISE GUI."""
 
 __author__: str = "Christopher Rabotin <christopher.rabotin@gmail.com>"
 __version__: str = "1.0.0-rc"

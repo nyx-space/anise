@@ -15,7 +15,7 @@ use anise::analysis::prelude::{
     find_arc_intersections,
 };
 use anise::analysis::python::{
-    PyFrameSpec, PyOrthogonalFrame, PyScalarExpr, PyStateSpec, PyVectorExpr,
+    PyDcmExpr, PyFrameSpec, PyOrthogonalFrame, PyScalarExpr, PyStateSpec, PyVectorExpr,
 };
 use anise::analysis::report::PyReportScalars;
 use anise::astro::Aberration;
@@ -127,6 +127,7 @@ fn analysis(_py: Python, sm: &Bound<PyModule>) -> PyResult<()> {
     sm.add_class::<PyVectorExpr>()?;
     sm.add_class::<PyScalarExpr>()?;
     sm.add_class::<PyFrameSpec>()?;
+    sm.add_class::<PyDcmExpr>()?;
     sm.add_class::<OrbitalElement>()?;
     sm.add_class::<Condition>()?;
     sm.add_class::<Plane>()?;

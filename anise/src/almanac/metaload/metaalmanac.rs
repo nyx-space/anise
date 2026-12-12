@@ -59,7 +59,7 @@ impl MetaAlmanac {
         for (fno, file) in self.files.iter_mut().enumerate() {
             file.process(autodelete).context(MetaSnafu {
                 fno,
-                file: file.clone(),
+                file: Box::new(file.clone()),
             })?;
         }
         // At this stage, all of the files are local files, so we can load them as is.

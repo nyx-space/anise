@@ -23,15 +23,16 @@ use crate::naif::daf::{DAFError, NAIFSummaryRecord};
 pub const MAX_TREE_DEPTH: usize = 8;
 
 impl Almanac {
-    /// Returns the root of all of the loaded ephemerides, typically this should be the Solar System Barycenter.
-    ///
-    /// # Algorithm
-    ///
-    /// 1. For each loaded SPK, iterated in reverse order (to mimic SPICE behavior)
-    /// 2. For each summary record in each SPK, follow the ephemeris branch all the way up until the end of this SPK or until the SSB.
-    pub fn try_find_ephemeris_root(&self) -> Result<NaifId, EphemerisError> {
-        ensure!(self.num_loaded_spk() > 0, NoEphemerisLoadedSnafu);
+    /// Recomputes and caches the ephemeris root across all loaded SPK kernels.
+    pub(crate) fn update_ephemeris_root(&mut self) {
+        self.ephemeris_root = if self.spk_data.is_empty() {
+            None
+        } else {
+            Some(self.compute_ephemeris_root())
+        };
+    }
 
+    fn compute_ephemeris_root(&self) -> NaifId {
         // The common center is the absolute minimum of all centers due to the NAIF numbering.
         let mut common_center = i32::MAX;
 
@@ -52,13 +53,27 @@ impl Almanac {
                         common_center = summary.center_id;
                         if common_center == SOLAR_SYSTEM_BARYCENTER {
                             // We're at the SSB, there is nothing higher up
-                            return Ok(common_center);
+                            return common_center;
                         }
                     }
                 }
             }
         }
-        Ok(common_center)
+        common_center
+    }
+
+    /// Returns the root of all of the loaded ephemerides, typically this should be the Solar System Barycenter.
+    ///
+    /// # Algorithm
+    ///
+    /// 1. For each loaded SPK, iterated in reverse order (to mimic SPICE behavior)
+    /// 2. For each summary record in each SPK, follow the ephemeris branch all the way up until the end of this SPK or until the SSB.
+    pub fn try_find_ephemeris_root(&self) -> Result<NaifId, EphemerisError> {
+        ensure!(self.num_loaded_spk() > 0, NoEphemerisLoadedSnafu);
+        if let Some(root) = self.ephemeris_root {
+            return Ok(root);
+        }
+        Ok(self.compute_ephemeris_root())
     }
 
     /// Try to construct the path from the source frame all the way to the root ephemeris of this context.
@@ -96,7 +111,7 @@ impl Almanac {
             if of_path_len >= MAX_TREE_DEPTH {
                 return Err(EphemerisError::SPK {
                     action: "computing path to common node",
-                    source: DAFError::MaxRecursionDepth,
+                    source: Box::new(DAFError::MaxRecursionDepth),
                 });
             }
             of_path[of_path_len] = Some(center_id);
@@ -109,7 +124,7 @@ impl Almanac {
 
         Err(EphemerisError::SPK {
             action: "computing path to common node",
-            source: DAFError::MaxRecursionDepth,
+            source: Box::new(DAFError::MaxRecursionDepth),
         })
     }
 
@@ -205,7 +220,7 @@ impl Almanac {
                     if items >= common_path.len() {
                         return Err(EphemerisError::SPK {
                             action: "computing common path between frames",
-                            source: DAFError::MaxRecursionDepth,
+                            source: Box::new(DAFError::MaxRecursionDepth),
                         });
                     }
                     common_path[items] = Some(from_id);

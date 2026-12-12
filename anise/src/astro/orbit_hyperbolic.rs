@@ -66,7 +66,7 @@ impl Orbit {
     /// Linearized Time of Flight (LTOF) along the incoming asymptote to B-Plane crossing:
     /// $\text{LTOF} = -(\mathbf{r} \cdot \hat{\mathbf{S}}) / v_\infty$.
     /// Positive when the spacecraft is inbound (prior to B-Plane crossing) and negative after crossing.
-    /// :rtype: time.Duration
+    /// :rtype: Duration
     pub fn b_ltof(&self) -> PhysicsResult<Duration> {
         Ok(BPlane::new(*self)?.ltof)
     }
@@ -136,22 +136,27 @@ impl Orbit {
 pub struct BPlane {
     /// Component of the impact parameter vector along the $\hat{\mathbf{R}}$ axis ($\mathbf{B} \cdot \hat{\mathbf{R}}$), in kilometers.
     /// Negative values indicate a flyby over the northern hemisphere relative to the frame's $+Z$ pole.
+    /// :rtype: float
     pub b_r_km: f64,
 
     /// Component of the impact parameter vector along the $\hat{\mathbf{T}}$ axis ($\mathbf{B} \cdot \hat{\mathbf{T}}$), in kilometers.
     /// Positive values indicate a prograde pass; negative values indicate a retrograde pass.
+    /// :rtype: float
     pub b_t_km: f64,
 
     /// Linearized Time of Flight (LTOF) along the incoming asymptote to B-Plane crossing:
     /// $\text{LTOF} = -(\mathbf{r} \cdot \hat{\mathbf{S}}) / v_\infty$.
     /// Positive when the spacecraft is inbound (prior to B-Plane crossing) and negative after crossing.
+    /// :rtype: Duration
     pub ltof: Duration,
 
     /// The inertial reference frame in which the input `Orbit` was evaluated, whose $+Z$ axis
     /// defines the reference pole $\hat{\mathbf{k}} = [0, 0, 1]^T$ for the $\hat{\mathbf{T}}$ and $\hat{\mathbf{R}}$ axes.
+    /// :rtype: Frame
     pub frame: Frame,
 
     /// The osculating epoch of the trajectory state used to compute this B-Plane.
+    /// :rtype: Epoch
     pub epoch: Epoch,
 }
 

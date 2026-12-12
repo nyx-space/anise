@@ -92,6 +92,7 @@ impl Almanac {
         let state = self
             .translate(target_id, observer, epoch, true, ab_corr)
             .context(EphemerisSnafu { action: "state of" })?;
+
         // Rotate
         let dcm = self
             .rotate(state.frame, observer, epoch)
@@ -100,6 +101,38 @@ impl Almanac {
         (dcm * state)
             .context(OrientationPhysicsSnafu {})
             .context(OrientationSnafu { action: "state of" })
+    }
+
+    /// Returns the Cartesian state with velocity set to ZERO of the object as seen from the provided observer frame.
+    ///
+    /// # Note
+    /// The units will be those of the underlying ephemeris data (typically km and km/s)
+    pub fn position_of(
+        &self,
+        target_id: NaifId,
+        observer: Frame,
+        epoch: Epoch,
+        ab_corr: Option<Aberration>,
+    ) -> AlmanacResult<CartesianState> {
+        // Translate
+        let state = self
+            .translate(target_id, observer, epoch, false, ab_corr)
+            .context(EphemerisSnafu {
+                action: "position of",
+            })?;
+
+        // Rotate
+        let dcm = self
+            .rotate(state.frame, observer, epoch)
+            .context(OrientationSnafu {
+                action: "position of",
+            })?;
+
+        (dcm * state)
+            .context(OrientationPhysicsSnafu {})
+            .context(OrientationSnafu {
+                action: "position of",
+            })
     }
 
     /// Alias fo SPICE's `spkezr` where the inputs must be the NAIF IDs of the objects and frames with the caveat that the aberration is moved to the last positional argument.

@@ -1,10 +1,10 @@
 from __future__ import annotations
+from anise import constants as constants
 from anise import Almanac
 from anise import analysis
 from anise import rotation
 from anise import time
 import numpy
-import time
 import typing
 
 @typing.final
@@ -15,13 +15,10 @@ class AzElRange:
     elevation_deg: float
     epoch: time.Epoch
     light_time: time.Duration
-    mask_deg: float
-    obstructed_by: Frame
+    mask_deg: float | None
+    obstructed_by: Frame | None
     range_km: float
     range_rate_km_s: float
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(
         cls,
@@ -45,25 +42,27 @@ class AzElRange:
     def is_valid(self) -> bool:
         """Returns false if the range is less than one millimeter, or any of the angles are NaN."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple:
+    def __getnewargs__(
+        self,
+    ) -> tuple[time.Epoch, float, float, float, float, Frame | None, float | None]:
         """Allows for pickling the object"""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -121,62 +120,11 @@ class BPlane:
     ECLIPJ2000). **Never** pass an `Orbit` transformed into a rotating body-fixed frame via the transport
     theorem, as the rotational velocity term corrupts the osculating angular momentum, eccentricity, and $C_3$."""
 
-    b_r_km: typing.Any
-    b_t_km: typing.Any
-    epoch: typing.Any
-    frame: typing.Any
-    ltof: typing.Any
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> BPlane:
-        """Defines a planetary targeting B-Plane (Body Plane) for a hyperbolic trajectory.
-
-        The B-Plane is an analytical target frame attached to the
-        central body's center of mass and oriented perpendicular to the incoming hyperbolic asymptote.
-        It linearizes the nonlinear two-body gravity well at the sphere of influence: the impact parameter
-        vector $\\mathbf{B}$ points from the central body's focus to the point where the unperturbed incoming
-        asymptote pierces the B-Plane.
-
-        # Reference Triad ($\\hat{\\mathbf{S}}, \\hat{\\mathbf{T}}, \\hat{\\mathbf{R}}$)
-
-        Given a hyperbolic `Orbit` with eccentricity vector $\\mathbf{e} = e \\hat{\\mathbf{e}}$, angular
-        momentum unit vector $\\hat{\\mathbf{h}}$, semi-minor axis $b = -a \\sqrt{e^2 - 1}$, and in-plane
-        normal $\\hat{\\mathbf{n}} = \\hat{\\mathbf{h}} \\times \\hat{\\mathbf{e}}$, the orthonormal right-handed
-        B-Plane triad is constructed relative to the frame's reference pole $\\hat{\\mathbf{k}} = [0, 0, 1]^T$:
-
-        1. **Incoming Asymptote ($\\hat{\\mathbf{S}}$):** Unit vector parallel to the incoming hyperbolic
-        excess velocity $\\mathbf{v}_{\\infty}^{-}$, normal to the B-Plane:
-        $$\\hat{\\mathbf{S}} = \\frac{1}{e}\\hat{\\mathbf{e}} + \\sqrt{1 - \\frac{1}{e^2}}\\hat{\\mathbf{n}}$$
-        2. **Transverse Axis ($\\hat{\\mathbf{T}}$):** Lies in the reference equatorial plane (orthogonal to
-        both $\\hat{\\mathbf{S}}$ and the reference pole $\\hat{\\mathbf{k}} = [0, 0, 1]^T$), pointing eastward:
-        $$\\hat{\\mathbf{T}} = \\frac{\\hat{\\mathbf{S}} \\times \\hat{\\mathbf{k}}}{\\|\\hat{\\mathbf{S}} \\times \\hat{\\mathbf{k}}\\|}$$
-        3. **Radial / Meridian Axis ($\\hat{\\mathbf{R}}$):** Completes the right-handed triad
-        ($\\hat{\\mathbf{S}} \\times \\hat{\\mathbf{T}} = \\hat{\\mathbf{R}}$):
-        $$\\hat{\\mathbf{R}} = \\hat{\\mathbf{S}} \\times \\hat{\\mathbf{T}}$$
-
-        **Hemisphere Sign Convention:** Because $(\\hat{\\mathbf{S}}, \\hat{\\mathbf{T}}, \\hat{\\mathbf{R}})$ is
-        right-handed and $\\hat{\\mathbf{T}} \\propto \\hat{\\mathbf{S}} \\times \\hat{\\mathbf{k}}$, the $\\hat{\\mathbf{R}}$
-        axis points generally **southward** ($\\hat{\\mathbf{R}} \\cdot \\hat{\\mathbf{k}} < 0$), matching JPL Monte,
-        NASA GMAT, and AGI STK conventions. Consequently:
-        * **Northern hemisphere flyby:** $B_R < 0$
-        * **Southern hemisphere flyby:** $B_R > 0$
-        * **Prograde equatorial flyby:** $B_T > 0$, $B_R = 0$
-        * **Retrograde equatorial flyby:** $B_T < 0$, $B_R = 0$
-
-        # Impact Parameter Vector ($\\mathbf{B}$)
-
-        The impact parameter vector lies strictly within the $(\\hat{\\mathbf{T}}, \\hat{\\mathbf{R}})$ plane
-        ($\\mathbf{B} \\cdot \\hat{\\mathbf{S}} \\equiv 0$) with magnitude equal to the hyperbolic semi-minor axis $b$:
-        $$\\mathbf{B} = b \\left(\\sqrt{1 - \\frac{1}{e^2}}\\hat{\\mathbf{e}} - \\frac{1}{e}\\hat{\\mathbf{n}}\\right) = B_T \\hat{\\mathbf{T}} + B_R \\hat{\\mathbf{R}}$$
-
-        # Frame Requirements Warning
-
-        The input `Orbit` **must** be expressed in an inertial (or pseudo-inertial, frozen at epoch) frame
-        whose Z-axis $[0, 0, 1]^T$ corresponds to the desired reference pole (e.g., EME2000, Moon ICRS, or
-        ECLIPJ2000). **Never** pass an `Orbit` transformed into a rotating body-fixed frame via the transport
-        theorem, as the rotational velocity term corrupts the osculating angular momentum, eccentricity, and $C_3$."""
+    b_r_km: float
+    b_t_km: float
+    epoch: time.Epoch
+    frame: Frame
+    ltof: time.Duration
 
     def angle_deg(self) -> float:
         """Returns the B plane angle in degrees between -180 and 180"""
@@ -186,12 +134,13 @@ class BPlane:
 
 @typing.final
 class Covariance:
+    """State covariance matrix in a specified local frame."""
+
     matrix: numpy.ndarray
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    def __new__(cls, covar: numpy.ndarray, local_frame: LocalFrame) -> Covariance:
+        """State covariance matrix in a specified local frame."""
 
-    def __new__(cls, covar: typing.Any, local_frame: typing.Any) -> Covariance: ...
     def __repr__(self) -> str:
         """Return repr(self)."""
 
@@ -200,29 +149,25 @@ class Covariance:
 
 @typing.final
 class DataType:
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> DataType: ...
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -246,17 +191,18 @@ class DataType:
 
 @typing.final
 class DragData:
+    """Atmospheric drag model data for a spacecraft."""
+
     area_m2: float
     coeff_drag: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
-        cls, area_m2: typing.Any, coeff_drag: typing.Any = None
-    ) -> DragData: ...
-    @staticmethod
-    def from_asn1(data: bytes) -> DragData:
+        cls, area_m2: float, coeff_drag: typing.Optional[float] = None
+    ) -> DragData:
+        """Atmospheric drag model data for a spacecraft."""
+
+    @classmethod
+    def from_asn1(cls, data: bytes) -> DragData:
         """Decodes an ASN.1 DER encoded byte array into a DragData object."""
 
     def to_asn1(self) -> bytes:
@@ -268,7 +214,6 @@ class DragData:
     def __str__(self) -> str:
         """Return str(self)."""
 
-@typing.final
 class DynamicFrame:
     """Dynamic frames in ANISE are encoded as a packed integer within the frame's orientation ID.
 
@@ -374,133 +319,123 @@ class DynamicFrame:
     - `Frame::frozen_epoch`: If set, evaluates the dynamic models (precession, nutation, pole right ascension/declination) at the specified epoch rather than the integration time, freezing the frame inertially.
     - `Frame::force_inertial`: If `true`, the time derivative of the resulting Direction Cosine Matrix (DCM) is explicitly zeroed out. The built-in Earth MOD/TOD constants are defined as inertial in the ANISE constants."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    @typing.final
+    class BodyMeanOfDate(DynamicFrame):
+        """Generic body Mean of Date frame.
 
-    def __new__(cls) -> DynamicFrame:
-        """Dynamic frames in ANISE are encoded as a packed integer within the frame's orientation ID.
+        The Z axis is the mean source pole. Periodic trigonometric terms in the
+        source pole right ascension and declination are ignored. The source prime
+        meridian angle is ignored."""
 
-        # Encoding format
+        source_id: int
 
-        The identifier is a 32-bit signed integer packed as four bytes:
-        ```text
-        0xA0 FF AA BB
-        ```
-        Where:
-        - `0xA0`: ANISE dynamic frame prefix.
-        - `FF`: Frame family identifier (e.g., Earth Mean of Date, Body True of Date).
-        - `AA`: Primary payload (e.g., precession model for Earth frames, or the high byte of a source ID).
-        - `BB`: Secondary payload (e.g., nutation model for Earth frames, or the low byte of a source ID).
+        def __new__(cls, source_id: int) -> DynamicFrame.BodyMeanOfDate:
+            """Generic body Mean of Date frame.
 
-        # Frame families
+            The Z axis is the mean source pole. Periodic trigonometric terms in the
+            source pole right ascension and declination are ignored. The source prime
+            meridian angle is ignored."""
+        __match_args__: tuple[str, ...] = ("source_id",)
 
-        ```text
-        0xA0 E0 AA 00   Earth Mean Equator, Mean Equinox of Date (MOD)
-        0xA0 E1 AA BB   Earth True Equator, True Equinox of Date (TOD)
-        0xA0 E2 AA BB   Earth True Equator, Mean Equinox of Date (TEME)
+    @typing.final
+    class BodyTrueOfDate(DynamicFrame):
+        """Generic body True of Date frame.
 
-        0xA0 B0 SS SS   Body Mean of Date
-        0xA0 B1 SS SS   Body True of Date
-        ```
+        The Z axis is the full source pole, including periodic trigonometric
+        terms. The source prime meridian angle is ignored."""
 
-        The `E*` families are Earth-specific models. The `B*` families are generic celestial-body pole models.
+        source_id: int
 
-        # Earth payload
+        def __new__(cls, source_id: int) -> DynamicFrame.BodyTrueOfDate:
+            """Generic body True of Date frame.
 
-        For Earth frames, `AA` encodes the precession / bias-precession model:
+            The Z axis is the full source pole, including periodic trigonometric
+            terms. The source prime meridian angle is ignored."""
+        __match_args__: tuple[str, ...] = ("source_id",)
 
-        ```text
-        0x00   IAU 1976 / FK5 precession
-        0x01   IAU 2000 precession-bias model
-        0x03   IAU 2006 precession-bias model
-        ```
+    @typing.final
+    class EarthMeanOfDate(DynamicFrame):
+        """Earth Mean Equator, Mean Equinox of Date.
 
-        *(Note: `0x02` is intentionally reserved and unused).*
+        Also known as Earth Mean of Date or MEME."""
 
-        For Earth TOD and TEME frames, `BB` encodes the nutation model:
+        precession: EarthPrecessionModel
 
-        ```text
-        0x00   IAU 1980 nutation
-        0x01   IAU 2000A nutation
-        0x02   IAU 2000B nutation
-        0x03   IAU 2006 / 2000A-compatible nutation
-        ```
+        def __new__(
+            cls, precession: EarthPrecessionModel
+        ) -> DynamicFrame.EarthMeanOfDate:
+            """Earth Mean Equator, Mean Equinox of Date.
 
-        For Earth MOD frames, `BB` is reserved and must strictly be `0x00`.
+            Also known as Earth Mean of Date or MEME."""
+        __match_args__: tuple[str, ...] = ("precession",)
 
-        Earth MOD uses the selected precession model only. Earth TOD composes the selected precession and nutation models.
-        Earth TEME first builds the corresponding true-equator/true-equinox frame, then rotates about the true Z-axis by the equation of the equinoxes to replace the true equinox with the mean equinox.
+    @typing.final
+    class EarthTrueEquatorMeanEquinox(DynamicFrame):
+        """The True Equator Mean Equinox (TEME) frame shares its True Equator (Z-axis) with the TOD frame,
+        but backs out the nutation in right ascension to align the X-axis with the Mean Equinox.
 
-        For Earth TEME, the equation of the equinoxes model is strictly derived from the selected nutation model:
+        The Equation of the Equinoxes (EqE) SOFA model is determined by the `nutation` model:
+        IAU1980 -> eqeq94; IAU2000A -> ee00a; IAU2000B -> ee00b; IAU2006A -> ee06a.
 
-        ```text
-        IAU1980  -> EQEQ94
-        IAU2000A -> EE00A
-        IAU2000B -> EE00B
-        IAU2006A  -> EE06A
-        ```
+        The sign convention follows the sidereal-time identity used by SOFARS: apparent sidereal time
+        is mean sidereal time plus the equation of the equinoxes."""
 
-        This aligns with the SOFA/SOFARS sidereal-time identity:
-        `apparent sidereal time = mean sidereal time + equation of the equinoxes`.
+        nutation: EarthNutationModel
+        precession: EarthPrecessionModel
 
-        # Body payload
+        def __new__(
+            cls, precession: EarthPrecessionModel, nutation: EarthNutationModel
+        ) -> DynamicFrame.EarthTrueEquatorMeanEquinox:
+            """The True Equator Mean Equinox (TEME) frame shares its True Equator (Z-axis) with the TOD frame,
+            but backs out the nutation in right ascension to align the X-axis with the Mean Equinox.
 
-        For generic body frames, `AA BB` is interpreted as a single unsigned 16-bit source orientation ID:
+            The Equation of the Equinoxes (EqE) SOFA model is determined by the `nutation` model:
+            IAU1980 -> eqeq94; IAU2000A -> ee00a; IAU2000B -> ee00b; IAU2006A -> ee06a.
 
-        ```text
-        source_id = u16::from_be_bytes([AA, BB])
-        ```
+            The sign convention follows the sidereal-time identity used by SOFARS: apparent sidereal time
+            is mean sidereal time plus the equation of the equinoxes."""
+        __match_args__: tuple[str, ...] = ("precession", "nutation")
 
-        While the public enum stores this as an `i32` for seamless integration with ANISE and NAIF ID routing, the compact bitmask fundamentally restricts the payload.
-        The source ID MUST be strictly positive and fall within the `0..=65535` range.
+    @typing.final
+    class EarthTrueOfDate(DynamicFrame):
+        """Earth True Equator, True Equinox of Date.
 
-        This perfectly accommodates standard celestial-body orientation IDs (e.g., `301` for the Moon, or `31001` for a lunar ME-style frame). **It cannot represent negative spacecraft IDs or deeply nested user-defined SPICE frames.**
-        **Warning:** Out-of-range body source IDs will fail silently via bitwise truncation. Callers must treat the `u16` bound as a strict mathematical contract.
+        Also known as Earth True of Date or TETE."""
 
-        Body TOD and MOD frames use the source orientation model solely to establish the body's pole direction. The source prime meridian (twist) angle is explicitly ignored.
+        nutation: EarthNutationModel
+        precession: EarthPrecessionModel
 
-        - **Body True of Date** uses the full source pole model, inclusive of periodic trigonometric terms.
-        - **Body Mean of Date** uses the mean source pole model, zeroing out periodic trigonometric terms in the pole right ascension and declination.
+        def __new__(
+            cls, precession: EarthPrecessionModel, nutation: EarthNutationModel
+        ) -> DynamicFrame.EarthTrueOfDate:
+            """Earth True Equator, True Equinox of Date.
 
-        For body TOD/MOD, the dynamic frame axes evaluate as follows via the same Euler rotations code at the PCK-defined IAU frames:
+            Also known as Earth True of Date or TETE."""
+        __match_args__: tuple[str, ...] = ("precession", "nutation")
 
-        ```text
-        Z = source pole direction
-        X = normalize(parent_Z × Z)
-        Y = Z × X
-        ```
+    @classmethod
+    def from_frame_id(cls, frame_id: int) -> DynamicFrame:
+        """Decodes a packed dynamic frame orientation ID into a DynamicFrame."""
 
-        If `parent_Z × Z` evaluates as singular (i.e., the pole aligns with the inertial Z-axis), the fallback perfectly mirrors the Ansys STK specification:
+    def to_frame_id(self) -> int:
+        """Encodes this DynamicFrame into its packed orientation ID."""
 
-        ```text
-        Y = normalize(Z × parent_X)
-        X = Y × Z
-        ```
-
-        # Interaction with `Frame` fields
-
-        - `Frame::frozen_epoch`: If set, evaluates the dynamic models (precession, nutation, pole right ascension/declination) at the specified epoch rather than the integration time, freezing the frame inertially.
-        - `Frame::force_inertial`: If `true`, the time derivative of the resulting Direction Cosine Matrix (DCM) is explicitly zeroed out. The built-in Earth MOD/TOD constants are defined as inertial in the ANISE constants."""
-
-    @staticmethod
-    def from_frame_id(frame_id: typing.Any) -> typing.Any: ...
-    def to_frame_id(self) -> typing.Any: ...
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -508,19 +443,10 @@ class DynamicFrame:
 
     def __str__(self) -> str:
         """Return str(self)."""
-    BodyMeanOfDate: type = ...
-    BodyTrueOfDate: type = ...
-    EarthMeanOfDate: type = ...
-    EarthTrueEquatorMeanEquinox: type = ...
-    EarthTrueOfDate: type = ...
 
 @typing.final
 class EarthNutationModel:
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> EarthNutationModel: ...
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
     def __repr__(self) -> str:
@@ -532,11 +458,7 @@ class EarthNutationModel:
 
 @typing.final
 class EarthPrecessionModel:
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> EarthPrecessionModel: ...
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
     def __repr__(self) -> str:
@@ -561,9 +483,6 @@ class Ellipsoid:
     polar_radius_km: float
     semi_major_equatorial_radius_km: float
     semi_minor_equatorial_radius_km: float
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(
         cls,
@@ -594,25 +513,25 @@ class Ellipsoid:
     def mean_equatorial_radius_km(self) -> float:
         """Returns the mean equatorial radius in kilometers"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple:
+    def __getnewargs__(self) -> tuple[float, float | None, float | None]:
         """Allows for pickling the object"""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -631,10 +550,7 @@ class Ephemeris:
     degree: int
     interpolation: str
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, orbit_list: list, object_id: str) -> Ephemeris:
+    def __new__(cls, orbit_list: list[Orbit], object_id: str) -> Ephemeris:
         """Initializes a new Ephemeris from the list of Orbit instances and a given object ID.
 
         In Python if you need to build an ephemeris with covariance, initialize with an empty list of
@@ -669,7 +585,7 @@ class Ephemeris:
 
     def covar_at(
         self, epoch: time.Epoch, local_frame: LocalFrame, almanac: Almanac
-    ) -> Covariance:
+    ) -> Covariance | None:
         """Interpolate the ephemeris covariance at the provided epoch.
 
         This method implements a "Rotate-Then-Interpolate" strategy to avoid physical
@@ -682,16 +598,16 @@ class Ephemeris:
     def degree_at(self, epoch: time.Epoch) -> int:
         """Returns the interpolation degree for the segment valid at the provided epoch."""
 
-    def domain(self) -> tuple:
+    def domain(self) -> tuple[time.Epoch, time.Epoch]:
         """Returns the time domain of this ephemeris."""
 
     def end_epoch(self) -> time.Epoch: ...
-    @staticmethod
-    def from_ccsds_oem_file(path: str) -> Ephemeris:
+    @classmethod
+    def from_ccsds_oem_file(cls, path: str) -> Ephemeris:
         """Initializes a new Ephemeris from a file path to CCSDS OEM file."""
 
-    @staticmethod
-    def from_stk_e_file(path: str) -> Ephemeris:
+    @classmethod
+    def from_stk_e_file(cls, path: str) -> Ephemeris:
         """Initializes a new Ephemeris from a file path to Ansys STK .e file."""
 
     def get_object_id(self) -> str: ...
@@ -709,10 +625,10 @@ class Ephemeris:
     def interpolation_at(self, epoch: time.Epoch) -> str:
         """Returns the interpolation method for the segment valid at the provided epoch."""
 
-    def is_empty(self) -> typing.Any:
+    def is_empty(self) -> bool:
         """Returns true when no segment contains a record."""
 
-    def len(self) -> typing.Any:
+    def len(self) -> int:
         """Returns the number of records across all segments."""
 
     def nearest_after(self, epoch: time.Epoch, almanac: Almanac) -> EphemerisRecord:
@@ -721,10 +637,14 @@ class Ephemeris:
     def nearest_before(self, epoch: time.Epoch, almanac: Almanac) -> EphemerisRecord:
         """Returns the nearest entry before the provided time"""
 
-    def nearest_covar_after(self, epoch: time.Epoch, almanac: Almanac) -> tuple:
+    def nearest_covar_after(
+        self, epoch: time.Epoch, almanac: Almanac
+    ) -> tuple[time.Epoch, Covariance] | None:
         """Returns the nearest covariance after the provided epoch as a tuple (Epoch, Covariance)"""
 
-    def nearest_covar_before(self, epoch: time.Epoch, almanac: Almanac) -> tuple:
+    def nearest_covar_before(
+        self, epoch: time.Epoch, almanac: Almanac
+    ) -> tuple[time.Epoch, Covariance] | None:
         """Returns the nearest covariance before the provided epoch as a tuple (Epoch, Covariance)"""
 
     def nearest_orbit_after(self, epoch: time.Epoch, almanac: Almanac) -> Orbit:
@@ -740,7 +660,7 @@ class Ephemeris:
     def resample(self, ts: time.TimeSeries, almanac: Almanac) -> Ephemeris:
         """Resample this ephemeris, with covariance, at the provided nonempty time series."""
 
-    def set_object_id(self, object_id: str) -> typing.Any: ...
+    def set_object_id(self, object_id: str) -> None: ...
     def start_epoch(self) -> time.Epoch: ...
     def transform(self, new_frame: Frame, almanac: Almanac) -> Ephemeris:
         """Transforms this ephemeris into another frame, and rotates the covariance to that frame if the orientations are different.
@@ -760,13 +680,13 @@ class Ephemeris:
     ) -> None:
         """Converts this ephemeris to SPICE BSP/SPK file in the provided data type, saved to the provided output_fname."""
 
-    def __iter__(self) -> typing.Any:
+    def __iter__(self) -> typing.Iterator[EphemerisRecord]:
         """Implement iter(self)."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
 
-    def __reversed__(self) -> typing.Any: ...
+    def __reversed__(self) -> typing.Iterator[EphemerisRecord]: ...
     def __str__(self) -> str:
         """Return str(self)."""
 
@@ -774,16 +694,13 @@ class Ephemeris:
 class EphemerisRecord:
     """An ephemeris record which can be inserted into an Ephemeris for export to SPICE BSP or CCSDS OEM."""
 
-    covar: Covariance
+    covar: Covariance | None
     orbit: Orbit
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, orbit: Orbit, covar: Covariance) -> EphemerisRecord:
+    def __new__(cls, orbit: Orbit, covar: Covariance | None) -> EphemerisRecord:
         """An ephemeris record which can be inserted into an Ephemeris for export to SPICE BSP or CCSDS OEM."""
 
-    def covar_in_frame(self, local_frame: LocalFrame) -> Covariance:
+    def covar_in_frame(self, local_frame: LocalFrame) -> Covariance | None:
         """Returns the covariance in the desired orbit local frame, or None if this record does not define a covariance."""
 
     def sigma_for(self, oe: analysis.OrbitalElement) -> float:
@@ -800,13 +717,10 @@ class Frame:
     """A Frame uniquely defined by its ephemeris center and orientation. Refer to FrameDetail for frames combined with parameters."""
 
     ephemeris_id: int
-    force_inertial: typing.Any
-    frozen_epoch: time.Epoch
+    force_inertial: bool
+    frozen_epoch: time.Epoch | None
     orientation_id: int
-    shape: Ellipsoid
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    shape: Ellipsoid | None
 
     def __new__(
         cls,
@@ -828,12 +742,15 @@ class Frame:
     def flattening(self) -> float:
         """Returns the flattening ratio (unitless)"""
 
-    @staticmethod
-    def from_asn1(data: bytes) -> Frame:
+    def frame_match(self, other: Frame) -> bool:
+        """Returns true if the orientation origin, ephemeris ID, inertial flag, and frozen epoch all match the provided frame."""
+
+    @classmethod
+    def from_asn1(cls, data: bytes) -> Frame:
         """Decodes an ASN.1 DER encoded byte array into a Frame."""
 
-    @staticmethod
-    def from_frameuid(frameuid: typing.Any) -> Frame:
+    @classmethod
+    def from_frameuid(cls, frameuid: FrameUid) -> Frame:
         """Creates a Frame from a FrameUid"""
 
     def ids_match(self, other: Frame) -> bool:
@@ -890,25 +807,25 @@ class Frame:
     def with_orient(self, new_orient_id: int) -> Frame:
         """Returns a copy of this Frame whose orientation ID is set to the provided ID"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple:
+    def __getnewargs__(self) -> tuple[int, int, float | None, Ellipsoid | None]:
         """Allows for pickling the object"""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -922,39 +839,36 @@ class FrameUid:
     """A unique frame reference that only contains enough information to build the actual Frame object.
     It cannot be used for any computations, is it be used in any structure apart from error structures."""
 
-    force_inertial: typing.Any
-    frozen_epoch: time.Epoch
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    force_inertial: bool
+    frozen_epoch: time.Epoch | None
 
     def __new__(cls, ephemeris_id: int, orientation_id: int) -> FrameUid:
         """A unique frame reference that only contains enough information to build the actual Frame object.
         It cannot be used for any computations, is it be used in any structure apart from error structures."""
 
-    @staticmethod
-    def from_frame(frame: Frame) -> FrameUid:
+    @classmethod
+    def from_frame(cls, frame: Frame) -> FrameUid:
         """Creates a FrameUid from a Frame"""
 
     def to_frame(self) -> Frame:
         """Converts this FrameUid to a Frame"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -967,31 +881,28 @@ class FrameUid:
 class Inertia:
     """Inertial tensor definition"""
 
-    i_xx_kgm2: typing.Any
-    i_xy_kgm2: typing.Any
-    i_xz_kgm2: typing.Any
-    i_yy_kgm2: typing.Any
-    i_yz_kgm2: typing.Any
-    i_zz_kgm2: typing.Any
-    orientation_id: typing.Any
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    i_xx_kgm2: float
+    i_xy_kgm2: float
+    i_xz_kgm2: float
+    i_yy_kgm2: float
+    i_yz_kgm2: float
+    i_zz_kgm2: float
+    orientation_id: int
 
     def __new__(
         cls,
-        orientation_id: typing.Any,
-        i_xx_kgm2: typing.Any,
-        i_yy_kgm2: typing.Any,
-        i_zz_kgm2: typing.Any,
-        i_xy_kgm2: typing.Any = 0.0,
-        i_xz_kgm2: typing.Any = 0.0,
-        i_yz_kgm2: typing.Any = 0.0,
+        orientation_id: int,
+        i_xx_kgm2: float,
+        i_yy_kgm2: float,
+        i_zz_kgm2: float,
+        i_xy_kgm2: float = 0.0,
+        i_xz_kgm2: float = 0.0,
+        i_yz_kgm2: float = 0.0,
     ) -> Inertia:
         """Inertial tensor definition"""
 
-    @staticmethod
-    def from_asn1(data: bytes) -> Inertia:
+    @classmethod
+    def from_asn1(cls, data: bytes) -> Inertia:
         """Decodes an ASN.1 DER encoded byte array into an Inertia object."""
 
     def to_asn1(self) -> bytes:
@@ -1005,11 +916,7 @@ class Inertia:
 
 @typing.final
 class LocalFrame:
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> LocalFrame: ...
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
     def __repr__(self) -> str:
@@ -1029,11 +936,8 @@ class Location:
     height_km: float
     latitude_deg: float
     longitude_deg: float
-    terrain_mask: list
+    terrain_mask: list[TerrainMask]
     terrain_mask_ignored: bool
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(
         cls,
@@ -1041,7 +945,7 @@ class Location:
         longitude_deg: float,
         height_km: float,
         frame: FrameUid,
-        terrain_mask: list,
+        terrain_mask: list[TerrainMask],
         terrain_mask_ignored: bool,
     ) -> Location:
         """Location is defined by its latitude, longitude, height above the geoid, mean angular rotation of the geoid, and a frame UID.
@@ -1051,29 +955,29 @@ class Location:
     def elevation_mask_at_azimuth_deg(self, azimuth_deg: float) -> float:
         """Returns the elevation mask at the provided azimuth, does NOT account for whether the mask is ignored or not."""
 
-    @staticmethod
-    def from_dhall(repr: str) -> Location:
+    @classmethod
+    def from_dhall(cls, repr: str) -> Location:
         """Loads a Location from its Dhall representation"""
 
     def to_dhall(self) -> str:
         """Returns the Dhall representation of this Location"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -1092,16 +996,13 @@ class Maneuver:
     epoch_ignition: time.Epoch
     ref_frame: LocalFrame
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
         cls,
-        epoch_ignition: typing.Any,
-        duration: typing.Any,
-        delta_mass_kg: typing.Any,
-        ref_frame: typing.Any,
-        delta_v_km_s: typing.Any,
+        epoch_ignition: time.Epoch,
+        duration: time.Duration,
+        delta_mass_kg: float,
+        ref_frame: LocalFrame,
+        delta_v_km_s: numpy.ndarray,
     ) -> Maneuver:
         """A single maneuver as described in a CCSDS OPM."""
 
@@ -1119,22 +1020,19 @@ class Mass:
     extra_mass_kg: float
     prop_mass_kg: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
         cls,
-        dry_mass_kg: typing.Any,
-        prop_mass_kg: typing.Any = None,
-        extra_mass_kg: typing.Any = None,
+        dry_mass_kg: float,
+        prop_mass_kg: typing.Optional[float] = None,
+        extra_mass_kg: typing.Optional[float] = None,
     ) -> Mass:
         """Defines a spacecraft mass a the sum of the dry (structural) mass and the propellant mass, both in kilogram"""
 
     def abs(self) -> Mass:
         """Returns a Mass structure that is guaranteed to be physically correct"""
 
-    @staticmethod
-    def from_asn1(data: bytes) -> Mass:
+    @classmethod
+    def from_asn1(cls, data: bytes) -> Mass:
         """Decodes an ASN.1 DER encoded byte array into a Mass object."""
 
     def is_valid(self) -> bool:
@@ -1162,13 +1060,6 @@ class Occultation:
     front_frame: Frame
     percentage: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> Occultation:
-        """Stores the result of an occultation computation with the occultation percentage
-        Refer to the [MathSpec](https://nyxspace.com/nyxspace/MathSpec/celestial/eclipse/) for modeling details."""
-
     def factor(self) -> float:
         """Returns the percentage as a factor between 0 and 1"""
 
@@ -1194,26 +1085,23 @@ class Occultation:
 class Opm:
     """A CCSDS Orbit Parameter Message (OPM): a single state vector"""
 
-    covariance: Covariance
-    drag_data: DragData
+    covariance: Covariance | None
+    drag_data: DragData | None
     maneuvers: typing.List[Maneuver]
-    mass: Mass
+    mass: Mass | None
     object_id: str
     object_name: str
     orbit: Orbit
-    srp_data: SRPData
+    srp_data: SRPData | None
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, orbit: typing.Any) -> Opm:
+    def __new__(cls, orbit: Orbit) -> Opm:
         """A CCSDS Orbit Parameter Message (OPM): a single state vector"""
 
     def add_maneuver(self, maneuver: Maneuver) -> None:
         """Adds a maneuver to this OPM."""
 
-    @staticmethod
-    def from_ccsds_opm_file(path: str) -> Opm:
+    @classmethod
+    def from_ccsds_opm_file(cls, path: str) -> Opm:
         """Initializes a new OPM from a file path to a CCSDS OPM file."""
 
     def write_ccsds_opm(
@@ -1246,16 +1134,29 @@ class Orbit:
     y_km: float
     z_km: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, *args: typing.Tuple) -> Orbit:
+    @typing.overload
+    def __new__(
+        cls,
+        x_km: float,
+        y_km: float,
+        z_km: float,
+        vx_km_s: float,
+        vy_km_s: float,
+        vz_km_s: float,
+        epoch: time.Epoch,
+        frame: Frame,
+        /,
+    ) -> Orbit:
         """Defines a Cartesian state in a given frame at a given epoch in a given time scale. Radius data is expressed in kilometers. Velocity data is expressed in kilometers per second.
         Regardless of the constructor used, this struct stores all the state information in Cartesian coordinates as these are always non singular.
 
         Unless noted otherwise, algorithms are from GMAT 2016a [StateConversionUtil.cpp](https://github.com/ChristopherRabotin/GMAT/blob/37201a6290e7f7b941bc98ee973a527a5857104b/src/base/util/StateConversionUtil.cpp)."""
 
-    def abs_difference(self, other: Orbit) -> typing.Tuple:
+    @typing.overload
+    def __new__(
+        cls, pos_vel: numpy.ndarray, epoch: time.Epoch, frame: Frame, /
+    ) -> Orbit: ...
+    def abs_difference(self, other: Orbit) -> tuple[float, float]:
         """Returns the absolute position and velocity differences in km and km/s between this orbit and another.
         Raises an error if the frames do not match (epochs do not need to match)."""
 
@@ -1562,12 +1463,13 @@ class Orbit:
     def fpa_deg(self) -> float:
         """Returns the flight path angle in degrees"""
 
-    @staticmethod
-    def from_asn1(data: bytes) -> Orbit:
+    @classmethod
+    def from_asn1(cls, data: bytes) -> Orbit:
         """Decodes an ASN.1 DER encoded byte array into a CartesianState (Orbit)."""
 
-    @staticmethod
+    @classmethod
     def from_cartesian(
+        cls,
         x_km: float,
         y_km: float,
         z_km: float,
@@ -1581,16 +1483,17 @@ class Orbit:
 
         **Units:** km, km, km, km/s, km/s, km/s"""
 
-    @staticmethod
+    @classmethod
     def from_cartesian_npy(
-        pos_vel: numpy.ndarray, epoch: time.Epoch, frame: Frame
+        cls, pos_vel: numpy.ndarray, epoch: time.Epoch, frame: Frame
     ) -> Orbit:
         """Creates a new Cartesian state from a numpy array, an epoch, and a frame.
 
         **Units:** km, km, km, km/s, km/s, km/s"""
 
-    @staticmethod
+    @classmethod
     def from_equinoctial(
+        cls,
         sma_km: float,
         h: float,
         k: float,
@@ -1606,8 +1509,9 @@ class Orbit:
         Note that this function computes the Keplerian elements from the equinoctial and then
         calls the try_keplerian_mean_anomaly initializer."""
 
-    @staticmethod
+    @classmethod
     def from_keplerian(
+        cls,
         sma_km: float,
         ecc: float,
         inc_deg: float,
@@ -1625,8 +1529,9 @@ class Orbit:
         errors when creating a state from its Keplerian orbital elements (cf. the state tests).
         One should expect these errors to be on the order of 1e-12."""
 
-    @staticmethod
+    @classmethod
     def from_keplerian_altitude(
+        cls,
         sma_altitude_km: float,
         ecc: float,
         inc_deg: float,
@@ -1638,8 +1543,9 @@ class Orbit:
     ) -> Orbit:
         """Creates a new Orbit from the provided semi-major axis altitude in kilometers"""
 
-    @staticmethod
+    @classmethod
     def from_keplerian_apsis_altitude(
+        cls,
         apo_alt_km: float,
         peri_alt_km: float,
         inc_deg: float,
@@ -1651,8 +1557,9 @@ class Orbit:
     ) -> Orbit:
         """Creates a new Orbit from the provided altitudes of apoapsis and periapsis, in kilometers"""
 
-    @staticmethod
+    @classmethod
     def from_keplerian_apsis_radii(
+        cls,
         r_a_km: float,
         r_p_km: float,
         inc_deg: float,
@@ -1664,8 +1571,9 @@ class Orbit:
     ) -> Orbit:
         """Attempts to create a new Orbit from the provided radii of apoapsis and periapsis, in kilometers"""
 
-    @staticmethod
+    @classmethod
     def from_keplerian_mean_anomaly(
+        cls,
         sma_km: float,
         ecc: float,
         inc_deg: float,
@@ -1682,8 +1590,9 @@ class Orbit:
         using the keplerian(..) method.
         The conversion is from GMAT's MeanToTrueAnomaly function, transliterated originally by Claude and GPT4 with human adjustments."""
 
-    @staticmethod
+    @classmethod
     def from_latlongalt(
+        cls,
         latitude_deg: float,
         longitude_deg: float,
         height_km: float,
@@ -1698,8 +1607,9 @@ class Orbit:
         NOTE: This computation differs from the spherical coordinates because we consider the flattening of body.
         Reference: G. Xu and Y. Xu, "GPS", DOI 10.1007/978-3-662-50367-6_2, 2016"""
 
-    @staticmethod
+    @classmethod
     def from_latlongalt_omega(
+        cls,
         latitude_deg: float,
         longitude_deg: float,
         height_km: float,
@@ -1758,7 +1668,7 @@ class Orbit:
         # Frame warning
         This state MUST be in the body fixed frame (e.g. ITRF93) prior to calling this function, or the computation is **invalid**."""
 
-    def latlongalt(self) -> typing.Tuple:
+    def latlongalt(self) -> tuple[float, float, float]:
         """Returns the geodetic latitude, geodetic longitude, and geodetic height, respectively in degrees, degrees, and kilometers.
 
         # Algorithm
@@ -1818,7 +1728,7 @@ class Orbit:
     def radius_km(self) -> numpy.ndarray:
         """radius vector in km"""
 
-    def rel_difference(self, other: Orbit) -> typing.Tuple:
+    def rel_difference(self, other: Orbit) -> tuple[float, float]:
         """Returns the relative difference between this orbit and another for the position and velocity, respectively the first and second return values.
         Both return values are UNITLESS because the relative difference is computed as the absolute difference divided by the rmag and vmag of this object.
         Raises an error if the frames do not match, if the position is zero or the velocity is zero."""
@@ -2000,23 +1910,25 @@ class Orbit:
     def with_ta_deg(self, new_ta_deg: float) -> Orbit:
         """Returns a copy of the state with a new TA"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple: ...
-    def __gt__(self, value: typing.Any) -> bool:
+    def __getnewargs__(
+        self,
+    ) -> tuple[float, float, float, float, float, float, time.Epoch, Frame]: ...
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -2027,17 +1939,18 @@ class Orbit:
 
 @typing.final
 class SRPData:
+    """Solar radiation pressure model data for a spacecraft."""
+
     area_m2: float
     coeff_reflectivity: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
-        cls, area_m2: typing.Any, coeff_reflectivity: typing.Any = None
-    ) -> SRPData: ...
-    @staticmethod
-    def from_asn1(data: bytes) -> SRPData:
+        cls, area_m2: float, coeff_reflectivity: typing.Optional[float] = None
+    ) -> SRPData:
+        """Solar radiation pressure model data for a spacecraft."""
+
+    @classmethod
+    def from_asn1(cls, data: bytes) -> SRPData:
         """Decodes an ASN.1 DER encoded byte array into an SRPData object."""
 
     def to_asn1(self) -> bytes:
@@ -2053,46 +1966,43 @@ class SRPData:
 class SpacecraftData:
     """Spacecraft constants can store the some of the spacecraft constant data as the CCSDS Orbit Parameter Message (OPM) and CCSDS Attitude Parameter Messages (APM)"""
 
-    drag_data: typing.Any
-    inertia: typing.Any
-    mass: typing.Any
-    srp_data: typing.Any
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    drag_data: DragData | None
+    inertia: Inertia | None
+    mass: Mass | None
+    srp_data: SRPData | None
 
     def __new__(
         cls,
-        mass: typing.Any = None,
-        srp_data: typing.Any = None,
-        drag_data: typing.Any = None,
-        inertia: typing.Any = None,
+        mass: typing.Optional[Mass] = None,
+        srp_data: typing.Optional[SRPData] = None,
+        drag_data: typing.Optional[DragData] = None,
+        inertia: typing.Optional[Inertia] = None,
     ) -> SpacecraftData:
         """Spacecraft constants can store the some of the spacecraft constant data as the CCSDS Orbit Parameter Message (OPM) and CCSDS Attitude Parameter Messages (APM)"""
 
-    @staticmethod
-    def from_asn1(data: bytes) -> SpacecraftData:
+    @classmethod
+    def from_asn1(cls, data: bytes) -> SpacecraftData:
         """Decodes an ASN.1 DER encoded byte array into a SpacecraftData object."""
 
     def to_asn1(self) -> bytes:
         """Encodes this SpacecraftData object into an ASN.1 DER encoded byte array."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -2106,15 +2016,8 @@ class SpacecraftDataSet:
     """A wrapper around a location dataset kernel (PyO3 does not handle type aliases).
     Use this class to load and unload kernels. Manipulate using its SpacecraftDhallSet representation."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> SpacecraftDataSet:
-        """A wrapper around a location dataset kernel (PyO3 does not handle type aliases).
-        Use this class to load and unload kernels. Manipulate using its SpacecraftDhallSet representation."""
-
-    @staticmethod
-    def load(path: str) -> SpacecraftDataSet:
+    @classmethod
+    def load(cls, path: str) -> SpacecraftDataSet:
         """Loads a Spacecraft Dataset kernel from the provided path"""
 
     def save_as(self, path: str, overwrite: typing.Optional[bool] = False) -> None:
@@ -2127,23 +2030,20 @@ class SpacecraftDataSet:
 class SpacecraftDhallSet:
     """A Dhall-serializable Spacecraft DhallSet that serves as an optional intermediate to the SpacecraftDataSet kernels."""
 
-    data: list
+    data: list[SpacecraftDhallSetEntry]
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls, data: list) -> SpacecraftDhallSet:
+    def __new__(cls, data: list[SpacecraftDhallSetEntry]) -> SpacecraftDhallSet:
         """A Dhall-serializable Spacecraft DhallSet that serves as an optional intermediate to the SpacecraftDataSet kernels."""
 
     def dumps(self) -> str:
         """Returns the Dhall representation of this SpacecraftDhallSet. Equivalent to to_dhall."""
 
-    @staticmethod
-    def from_dhall(repr: str) -> SpacecraftDhallSet:
+    @classmethod
+    def from_dhall(cls, repr: str) -> SpacecraftDhallSet:
         """Loads this Spacecraft dataset from its Dhall representation as a string"""
 
-    @staticmethod
-    def loads(repr: str) -> SpacecraftDhallSet:
+    @classmethod
+    def loads(cls, repr: str) -> SpacecraftDhallSet:
         """Loads this Spacecraft dataset from its Dhall representation as a string. Equivalent to from_dhall."""
 
     def to_dataset(self) -> SpacecraftDataSet:
@@ -2156,37 +2056,34 @@ class SpacecraftDhallSet:
 class SpacecraftDhallSetEntry:
     """Entry of a Spacecraft Dhall set"""
 
-    id: typing.Any
-    name: typing.Any
-    value: typing.Any
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    id: int | None
+    name: str | None
+    value: SpacecraftData
 
     def __new__(
         cls,
         value: SpacecraftData,
         id: typing.Optional[int] = None,
-        name: typing.Any = None,
+        name: typing.Optional[str] = None,
     ) -> SpacecraftDhallSetEntry:
         """Entry of a Spacecraft Dhall set"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
 @typing.final
@@ -2196,14 +2093,11 @@ class TerrainMask:
     azimuth_deg: float
     elevation_mask_deg: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(cls, azimuth_deg: float, elevation_mask_deg: float) -> TerrainMask:
         """TerrainMask is used to compute obstructions during AER calculations."""
 
-    @staticmethod
-    def from_flat_terrain(elevation_mask_deg: float) -> list:
+    @classmethod
+    def from_flat_terrain(cls, elevation_mask_deg: float) -> list[TerrainMask]:
         """Creates a flat terrain mask with the provided elevation mask in degrees"""
 
     def __repr__(self) -> str:

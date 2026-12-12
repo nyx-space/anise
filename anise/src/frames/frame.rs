@@ -47,7 +47,7 @@ use pyo3::types::{PyBytes, PyType};
 ///
 /// :type ephemeris_id: int
 /// :type orientation_id: int
-/// :type force_inertial: bool
+/// :type force_inertial: bool, optional
 /// :type mu_km3_s2: float, optional
 /// :type shape: Ellipsoid, optional
 /// :type frozen_epoch: Epoch, optional
@@ -127,7 +127,7 @@ impl Frame {
     /// Returns a copy of this frame with the gravitational parameter and the shape information from this frame.
     /// Use this to prevent astrodynamical computations.
     ///
-    /// :rtype: None
+    /// :rtype: Frame
     pub fn stripped(mut self) -> Self {
         self.strip();
         self
@@ -200,7 +200,7 @@ impl Frame {
 
     /// Allows for pickling the object
     ///
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[int, int, float | None, Ellipsoid | None]
     fn __getnewargs__(&self) -> Result<(NaifId, NaifId, Option<f64>, Option<Ellipsoid>), PyErr> {
         Ok((
             self.ephemeris_id,
@@ -230,36 +230,37 @@ impl Frame {
     fn set_orientation_id(&mut self, orientation_id: NaifId) {
         self.orientation_id = orientation_id;
     }
+    /// :rtype: bool
     #[getter]
     fn get_force_inertial(&self) -> bool {
         self.force_inertial
     }
-    /// :type ephemeris_id: int
+    /// :type force_inertial: bool
     #[setter]
     fn set_force_inertial(&mut self, force_inertial: bool) {
         self.force_inertial = force_inertial;
     }
-    /// :rtype: float
+    /// :rtype: float | None
     #[getter]
     fn get_mu_km3_s2(&self) -> Option<f64> {
         self.mu_km3_s2
     }
-    /// :type mu_km3_s2: float
+    /// :type mu_km3_s2: float | None
     #[setter]
     fn set_mu_km3_s2(&mut self, mu_km3_s2: Option<f64>) {
         self.mu_km3_s2 = mu_km3_s2;
     }
-    /// :rtype: Ellipsoid
+    /// :rtype: Ellipsoid | None
     #[getter]
     fn get_shape(&self) -> Option<Ellipsoid> {
         self.shape
     }
-    /// :type shape: Ellipsoid
+    /// :type shape: Ellipsoid | None
     #[setter]
     fn set_shape(&mut self, shape: Option<Ellipsoid>) {
         self.shape = shape;
     }
-    /// :rtype: Epoch
+    /// :rtype: Epoch | None
     #[getter]
     fn get_frozen_epoch(&self) -> Option<Epoch> {
         self.frozen_epoch
@@ -295,7 +296,7 @@ impl Frame {
 
     /// Creates a Frame from a FrameUid
     ///
-    /// :type frame: FrameUid
+    /// :type frameuid: FrameUid
     /// :rtype: Frame
     #[classmethod]
     #[pyo3(name = "from_frameuid", signature=(frameuid))]
@@ -394,6 +395,17 @@ impl Frame {
     /// :rtype: bool
     pub const fn ids_match(&self, other: Self) -> bool {
         self.ephemeris_id == other.ephemeris_id && self.orientation_id == other.orientation_id
+    }
+
+    /// Returns true if the orientation origin, ephemeris ID, inertial flag, and frozen epoch all match the provided frame.
+    ///
+    /// :type other: Frame
+    /// :rtype: bool
+    pub fn frame_match(&self, other: Self) -> bool {
+        self.ephemeris_id == other.ephemeris_id
+            && self.orientation_id == other.orientation_id
+            && self.force_inertial == other.force_inertial
+            && self.frozen_epoch == other.frozen_epoch
     }
 
     /// Removes the graviational parameter and the shape information from this frame.

@@ -28,6 +28,10 @@ pub enum LocalFrame {
     TNW,
 }
 
+/// State covariance matrix in a specified local frame.
+///
+/// :type covar: numpy.ndarray
+/// :type local_frame: LocalFrame
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]

@@ -30,6 +30,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 
 /// Spacecraft constants can store the some of the spacecraft constant data as the CCSDS Orbit Parameter Message (OPM) and CCSDS Attitude Parameter Messages (APM)
+///
+/// :type mass: Mass, optional
+/// :type srp_data: SRPData, optional
+/// :type drag_data: DragData, optional
+/// :type inertia: Inertia, optional
 #[cfg_attr(
     feature = "python",
     pyclass(from_py_object, get_all, set_all, module = "anise.astro")
@@ -38,12 +43,16 @@ use pyo3::types::{PyBytes, PyType};
 #[derive(Copy, Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpacecraftData {
     /// Mass of the spacecraft in kg
+    /// :rtype: Mass | None
     pub mass: Option<Mass>,
     /// Solar radiation pressure data
+    /// :rtype: SRPData | None
     pub srp_data: Option<SRPData>,
     /// Atmospheric drag data
+    /// :rtype: DragData | None
     pub drag_data: Option<DragData>,
-    // Inertia tensor
+    /// Inertia tensor
+    /// :rtype: Inertia | None
     pub inertia: Option<Inertia>,
 }
 

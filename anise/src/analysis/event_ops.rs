@@ -49,7 +49,7 @@ impl PartialOrd for EventPoint {
 /// Output: A Vec of (Epoch, Epoch) windows where *all* timelines were active.
 ///
 /// :type timelines: list[list[EventArc]]
-/// :rtype: list[tuple]
+/// :rtype: list[tuple[Epoch, Epoch]]
 #[cfg_attr(feature = "python", pyfunction)]
 pub fn find_arc_intersections(timelines: Vec<Vec<EventArc>>) -> Vec<(Epoch, Epoch)> {
     let num_timelines = timelines.len();

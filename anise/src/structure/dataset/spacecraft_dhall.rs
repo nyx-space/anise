@@ -30,15 +30,18 @@ use super::{DataSet, DataSetType};
 
 /// Entry of a Spacecraft Dhall set
 ///
-/// :type id: int, optional
-/// :type alias: str, optional
 /// :type value: SpacecraftData
+/// :type id: int, optional
+/// :type name: str, optional
 #[derive(Clone, Debug, StaticType, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object, get_all, set_all))]
-#[cfg_attr(feature = "python", pyo3(module = "anise"))]
+#[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 pub struct SpacecraftDhallSetEntry {
+    /// :rtype: int | None
     pub id: Option<NaifId>,
+    /// :rtype: str | None
     pub name: Option<String>,
+    /// :rtype: SpacecraftData
     pub value: SpacecraftData,
 }
 
@@ -57,10 +60,10 @@ impl SpacecraftDhallSetEntry {
 }
 /// A Dhall-serializable Spacecraft DhallSet that serves as an optional intermediate to the SpacecraftDataSet kernels.
 ///
-/// :type data: list
+/// :type data: list[SpacecraftDhallSetEntry]
 #[derive(Clone, Debug, StaticType, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
-#[cfg_attr(feature = "python", pyo3(module = "anise"))]
+#[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 pub struct SpacecraftDhallSet {
     data: Vec<SpacecraftDhallSetEntry>,
 }
@@ -118,12 +121,12 @@ impl SpacecraftDhallSet {
         Self { data }
     }
 
-    /// :rtype: list
+    /// :rtype: list[SpacecraftDhallSetEntry]
     #[getter]
     fn get_data(&self) -> Vec<SpacecraftDhallSetEntry> {
         self.data.clone()
     }
-    /// :type data: list
+    /// :type data: list[SpacecraftDhallSetEntry]
     #[setter]
     fn set_data(&mut self, data: Vec<SpacecraftDhallSetEntry>) {
         self.data = data;
@@ -221,7 +224,7 @@ impl SpacecraftDataSet {
 /// Use this class to load and unload kernels. Manipulate using its SpacecraftDhallSet representation.
 #[cfg(feature = "python")]
 #[cfg_attr(feature = "python", pyclass)]
-#[cfg_attr(feature = "python", pyo3(module = "anise"))]
+#[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 #[pyo3(name = "SpacecraftDataSet")]
 pub struct PySpacecraftDataSet {
     inner: SpacecraftDataSet,
