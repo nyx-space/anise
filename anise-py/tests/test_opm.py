@@ -83,5 +83,11 @@ def test_build_opm_and_add_maneuver(tmp_path, frame, token):
     out = tmp_path / "maneuver.opm"
     opm.write_ccsds_opm(str(out), originator="ANISE Test")
     assert f"MAN_REF_FRAME = {token}" in out.read_text().splitlines()
-    assert LocalFrame.from_name(token) == frame
+    assert LocalFrame(token) == frame
     assert Opm.from_ccsds_opm_file(str(out)).maneuvers[0].ref_frame == frame
+
+
+def test_local_frame_constructor():
+    assert LocalFrame("VNC") == LocalFrame.VNC
+    with pytest.raises(ValueError):
+        LocalFrame("invalid")

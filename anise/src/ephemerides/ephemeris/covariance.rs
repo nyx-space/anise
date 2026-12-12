@@ -143,8 +143,8 @@ impl LocalFrame {
     ///
     /// :type value: str
     /// :rtype: LocalFrame
-    #[staticmethod]
-    fn from_name(value: &str) -> PyResult<Self> {
+    #[new]
+    fn py_new(value: &str) -> PyResult<Self> {
         value
             .parse()
             .map_err(pyo3::exceptions::PyValueError::new_err)

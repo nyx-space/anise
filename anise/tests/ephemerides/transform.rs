@@ -541,8 +541,9 @@ fn gh892_apoapsis_transport() {
     // A 1 km radial offset points along NTW +X and LVLH -Z.
     let ntw_velocity = ntw.rot_mat_dt.unwrap() * Vector3::x();
     let lvlh_velocity = lvlh.rot_mat_dt.unwrap() * -Vector3::z();
-    assert_abs_diff_eq!(ntw_velocity, 0.002 * Vector3::y(), epsilon = 1e-12);
-    assert_abs_diff_eq!(lvlh_velocity, 0.0005 * Vector3::y(), epsilon = 1e-12);
+    // The DCM rates are estimated by finite differences over 2 ms.
+    assert_abs_diff_eq!(ntw_velocity, 0.002 * Vector3::y(), epsilon = 1e-8);
+    assert_abs_diff_eq!(lvlh_velocity, 0.0005 * Vector3::y(), epsilon = 1e-8);
     assert!(inertial.rot_mat_dt.is_none());
 }
 
@@ -556,4 +557,7 @@ fn gh892_undefined_axes() {
     assert!(orbit.dcm3x3_to_inertial(LocalFrame::PQW).is_err());
     orbit.velocity_km_s = Vector3::x();
     assert!(orbit.dcm3x3_to_inertial(LocalFrame::NTW).is_err());
+    orbit.velocity_km_s = Vector3::zeros();
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::TNW).is_err());
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::VNC).is_err());
 }

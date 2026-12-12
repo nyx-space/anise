@@ -27,7 +27,7 @@ use crate::{
 };
 
 #[cfg(feature = "analysis")]
-use crate::{ephemerides::ephemeris::LocalFrame, math::unit_vector};
+use crate::ephemerides::ephemeris::LocalFrame;
 use core::f64::consts::{PI, TAU};
 use core::fmt;
 use hifitime::{Duration, Epoch, TimeUnits, Unit};
@@ -330,15 +330,6 @@ impl Orbit {
         )
     }
 
-    #[cfg(feature = "analysis")]
-    fn local_dcm(&self, axes: [Vector3; 3]) -> DCM {
-        DCM {
-            rot_mat: Matrix3::from_columns(&axes),
-            rot_mat_dt: None,
-            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
-            to: self.frame.orientation_id,
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -538,6 +529,12 @@ impl Orbit {
     ///
     /// :rtype: DCM
     pub fn dcm3x3_from_vnc_to_inertial(&self) -> PhysicsResult<DCM> {
+        ensure!(
+            self.vmag_km_s() > f64::EPSILON,
+            VelocitySnafu {
+                action: "cannot compute VNC with zero velocity"
+            }
+        );
         let v = self.velocity_km_s / self.vmag_km_s();
         let n = self.hvec()? / self.hmag()?;
         let c = v.cross(&n);
@@ -603,6 +600,12 @@ impl Orbit {
     ///
     /// :rtype: DCM
     pub fn dcm3x3_from_tnw_to_inertial(&self) -> PhysicsResult<DCM> {
+        ensure!(
+            self.vmag_km_s() > f64::EPSILON,
+            VelocitySnafu {
+                action: "cannot compute TNW with zero velocity"
+            }
+        );
         let t = self.velocity_km_s / self.vmag_km_s();
         let w = self.hvec()? / self.hmag()?;
         let n = w.cross(&t);
@@ -689,91 +692,244 @@ impl Orbit {
         }
     }
 
-    /// Builds the NTW DCM including the two-body rotating-frame transport term.
+    /// Builds the DCM from NTW to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit velocity T and orbital normal H.
+    /// 2. Compute N = T × H.
+    /// 3. Build the DCM with columns [N, T, H].
+    /// 4. Compute the DCM time derivative from the pre and post states (+/- 1 ms).
+    /// 5. Return the DCM structure with the time derivative if both states can be computed.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let mut dcm = self.dcm3x3_from_ntw_to_inertial()?;
-        let rate = self.frame.mu_km3_s2()? * self.hmag()?
-            / (self.radius_km.norm().powi(3) * self.velocity_km_s.norm_squared());
-        let n = dcm.rot_mat.column(0).into_owned();
-        let t = dcm.rot_mat.column(1).into_owned();
-        dcm.rot_mat_dt = Some(Matrix3::from_columns(&[
-            rate * t,
-            -rate * n,
-            Vector3::zeros(),
-        ]));
-        Ok(dcm)
+        let rot_mat_dt = if let Ok(pre) = self.at_epoch(self.epoch - Unit::Millisecond * 1) {
+            if let Ok(post) = self.at_epoch(self.epoch + Unit::Millisecond * 1) {
+                let dcm_pre = pre.dcm3x3_from_ntw_to_inertial()?;
+                let dcm_post = post.dcm3x3_from_ntw_to_inertial()?;
+                Some(500.0 * (dcm_post.rot_mat - dcm_pre.rot_mat))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(DCM {
+            rot_mat: self.dcm3x3_from_ntw_to_inertial()?.rot_mat,
+            rot_mat_dt,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Builds the DCM from NTW to the state's inertial frame.
     ///
-    /// :rtype: DCM
-    #[cfg(feature = "analysis")]
-    pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
-        let t = unit_vector(self.velocity_km_s, "NTW requires nonzero velocity")?;
-        let n = t.cross(&h);
-        Ok(self.local_dcm([n, t, h]))
-    }
-
-    /// Builds the LVLH DCM including the rotating-frame transport term.
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit velocity T and orbital normal H.
+    /// 2. Compute N = T × H.
+    /// 3. Build the DCM with columns [N, T, H].
+    /// 4. Return the DCM structure.
     ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
-    pub fn dcm_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
-        let mut dcm = self.dcm3x3_from_lvlh_to_inertial()?;
-        let rate = self.hmag()? / self.radius_km.norm_squared();
-        let x = dcm.rot_mat.column(0).into_owned();
-        let z = dcm.rot_mat.column(2).into_owned();
-        dcm.rot_mat_dt = Some(Matrix3::from_columns(&[
-            rate * z,
-            Vector3::zeros(),
-            -rate * x,
-        ]));
-        Ok(dcm)
+    pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        ensure!(
+            self.vmag_km_s() > f64::EPSILON,
+            VelocitySnafu {
+                action: "cannot compute NTW with zero velocity"
+            }
+        );
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let t = self.velocity_km_s / self.vmag_km_s();
+        let n = t.cross(&h);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[n, t, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Builds the DCM from LVLH to the state's inertial frame.
     ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute Z as the negative unit radius and Y as the negative unit orbital normal.
+    /// 2. Compute X = Y × Z.
+    /// 3. Build the DCM with columns [X, Y, Z].
+    /// 4. Compute the DCM time derivative from the pre and post states (+/- 1 ms).
+    /// 5. Return the DCM structure with the time derivative if both states can be computed.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let rot_mat_dt = if let Ok(pre) = self.at_epoch(self.epoch - Unit::Millisecond * 1) {
+            if let Ok(post) = self.at_epoch(self.epoch + Unit::Millisecond * 1) {
+                let dcm_pre = pre.dcm3x3_from_lvlh_to_inertial()?;
+                let dcm_post = post.dcm3x3_from_lvlh_to_inertial()?;
+                Some(500.0 * (dcm_post.rot_mat - dcm_pre.rot_mat))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(DCM {
+            rot_mat: self.dcm3x3_from_lvlh_to_inertial()?.rot_mat,
+            rot_mat_dt,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from LVLH to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute Z as the negative unit radius and Y as the negative unit orbital normal.
+    /// 2. Compute X = Y × Z.
+    /// 3. Build the DCM with columns [X, Y, Z].
+    /// 4. Return the DCM structure.
+    ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
-        let z = -unit_vector(self.radius_km, "LVLH requires nonzero radius")?;
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let z = -self.radius_km / self.rmag_km();
         let y = -h;
         let x = y.cross(&z);
-        Ok(self.local_dcm([x, y, z]))
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[x, y, z]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Builds the DCM from EQW to the state's inertial frame.
     ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit orbital normal H.
+    /// 2. Compute E as the unit ascending node (Z × H), and Q = H × E.
+    /// 3. Build the DCM with columns [E, Q, H].
+    /// 4. Return the DCM structure.
+    ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_eqw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
-        let e = unit_vector(Vector3::z().cross(&h), "undefined ascending node")?;
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let e = Vector3::z().cross(&h);
+        let emag = e.norm();
+        if !emag.is_finite() || emag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: emag,
+                    msg: "undefined ascending node",
+                },
+            });
+        }
+        let e = e / emag;
         let q = h.cross(&e);
-        Ok(self.local_dcm([e, q, h]))
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[e, q, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Builds the DCM from PQW to the state's inertial frame.
     ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit orbital normal H.
+    /// 2. Compute P as the unit eccentricity vector, and Q = H × P.
+    /// 3. Build the DCM with columns [P, Q, H].
+    /// 4. Return the DCM structure.
+    ///
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_pqw_to_inertial(&self) -> PhysicsResult<DCM> {
-        let h = unit_vector(self.hvec()?, "undefined orbital normal")?;
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
         let eccentricity = self.evec()?;
-        if eccentricity.norm() < ECC_EPSILON {
+        let ecc = eccentricity.norm();
+        if !ecc.is_finite() {
+            return Err(PhysicsError::InfiniteValue {
+                action: "define PQW periapsis",
+            });
+        }
+        if ecc < ECC_EPSILON {
             return Err(PhysicsError::Circular {
                 action: "define PQW periapsis",
                 limit: ECC_EPSILON,
             });
         }
-        let p = unit_vector(eccentricity, "PQW requires a defined periapsis")?;
+        let p = eccentricity / ecc;
         let q = h.cross(&p);
-        Ok(self.local_dcm([p, q, h]))
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[p, q, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Creates a new Orbit around the provided Celestial or Geoid frame from the Keplerian orbital elements.

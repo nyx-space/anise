@@ -1008,15 +1008,12 @@ class LocalFrame:
     def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
         """Initialize self.  See help(type(self)) for accurate signature."""
 
-    def __new__(cls) -> LocalFrame: ...
+    def __new__(cls, value: str) -> LocalFrame: ...
     def __int__(self) -> None:
         """int(self)"""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
-    @staticmethod
-    def from_name(value: str) -> LocalFrame: ...
-
     def __str__(self) -> str: ...
     EQW: LocalFrame = ...
     Inertial: LocalFrame = ...
@@ -1364,19 +1361,51 @@ class Orbit:
 
     def dcm3x3_from_eqw_to_inertial(self) -> rotation.DCM:
         """Builds the DCM from EQW to the state's inertial frame.
-        The state must be expressed in an inertial frame."""
+
+        # Frame warning
+        If the state is NOT in an inertial frame, then this computation is INVALID.
+
+        # Algorithm
+        1. Compute the unit orbital normal H.
+        2. Compute E as the unit ascending node (Z × H), and Q = H × E.
+        3. Build the DCM with columns [E, Q, H].
+        4. Return the DCM structure."""
 
     def dcm3x3_from_lvlh_to_inertial(self) -> rotation.DCM:
         """Builds the DCM from LVLH to the state's inertial frame.
-        The state must be expressed in an inertial frame."""
+
+        # Frame warning
+        If the state is NOT in an inertial frame, then this computation is INVALID.
+
+        # Algorithm
+        1. Compute Z as the negative unit radius and Y as the negative unit orbital normal.
+        2. Compute X = Y × Z.
+        3. Build the DCM with columns [X, Y, Z].
+        4. Return the DCM structure."""
 
     def dcm3x3_from_ntw_to_inertial(self) -> rotation.DCM:
         """Builds the DCM from NTW to the state's inertial frame.
-        The state must be expressed in an inertial frame."""
+
+        # Frame warning
+        If the state is NOT in an inertial frame, then this computation is INVALID.
+
+        # Algorithm
+        1. Compute the unit velocity T and orbital normal H.
+        2. Compute N = T × H.
+        3. Build the DCM with columns [N, T, H].
+        4. Return the DCM structure."""
 
     def dcm3x3_from_pqw_to_inertial(self) -> rotation.DCM:
         """Builds the DCM from PQW to the state's inertial frame.
-        The state must be expressed in an inertial frame."""
+
+        # Frame warning
+        If the state is NOT in an inertial frame, then this computation is INVALID.
+
+        # Algorithm
+        1. Compute the unit orbital normal H.
+        2. Compute P as the unit eccentricity vector, and Q = H × P.
+        3. Build the DCM with columns [P, Q, H].
+        4. Return the DCM structure."""
 
     def dcm3x3_from_rcn_to_inertial(self) -> rotation.DCM:
         """Builds the rotation matrix that rotates from this state's inertial frame to this state's RCN frame (radial, cross, normal)
@@ -1439,10 +1468,30 @@ class Orbit:
         4. Return the DCM structure."""
 
     def dcm_from_lvlh_to_inertial(self) -> rotation.DCM:
-        """Builds the LVLH DCM including the rotating-frame transport term."""
+        """Builds the DCM from LVLH to the state's inertial frame.
+
+        # Frame warning
+        If the state is NOT in an inertial frame, then this computation is INVALID.
+
+        # Algorithm
+        1. Compute Z as the negative unit radius and Y as the negative unit orbital normal.
+        2. Compute X = Y × Z.
+        3. Build the DCM with columns [X, Y, Z].
+        4. Compute the DCM time derivative from the pre and post states (+/- 1 ms).
+        5. Return the DCM structure with the time derivative if both states can be computed."""
 
     def dcm_from_ntw_to_inertial(self) -> rotation.DCM:
-        """Builds the NTW DCM including the rotating-frame transport term."""
+        """Builds the DCM from NTW to the state's inertial frame.
+
+        # Frame warning
+        If the state is NOT in an inertial frame, then this computation is INVALID.
+
+        # Algorithm
+        1. Compute the unit velocity T and orbital normal H.
+        2. Compute N = T × H.
+        3. Build the DCM with columns [N, T, H].
+        4. Compute the DCM time derivative from the pre and post states (+/- 1 ms).
+        5. Return the DCM structure with the time derivative if both states can be computed."""
 
     def dcm_from_rcn_to_inertial(self) -> rotation.DCM:
         """Builds the rotation matrix that rotates from this state's inertial frame to this state's RCN frame (radial, cross, normal)
