@@ -329,7 +329,6 @@ impl Orbit {
                 / self.frame.mu_km3_s2()?,
         )
     }
-
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -741,8 +740,9 @@ impl Orbit {
     /// :rtype: DCM
     #[cfg(feature = "analysis")]
     pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let vmag = self.vmag_km_s();
         ensure!(
-            self.vmag_km_s() > f64::EPSILON,
+            vmag.is_finite() && vmag > f64::EPSILON,
             VelocitySnafu {
                 action: "cannot compute NTW with zero velocity"
             }
@@ -758,7 +758,7 @@ impl Orbit {
             });
         }
         let h = h / hmag;
-        let t = self.velocity_km_s / self.vmag_km_s();
+        let t = self.velocity_km_s / vmag;
         let n = t.cross(&h);
         Ok(DCM {
             rot_mat: Matrix3::from_columns(&[n, t, h]),
@@ -828,7 +828,14 @@ impl Orbit {
             });
         }
         let h = h / hmag;
-        let z = -self.radius_km / self.rmag_km();
+        let rmag = self.rmag_km();
+        ensure!(
+            rmag.is_finite() && rmag > f64::EPSILON,
+            RadiusSnafu {
+                action: "cannot compute LVLH with invalid radius"
+            }
+        );
+        let z = -self.radius_km / rmag;
         let y = -h;
         let x = y.cross(&z);
         Ok(DCM {
