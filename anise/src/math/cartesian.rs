@@ -31,9 +31,6 @@ use pyo3::prelude::*;
 /// Regardless of the constructor used, this struct stores all the state information in Cartesian coordinates as these are always non singular.
 ///
 /// Unless noted otherwise, algorithms are from GMAT 2016a [StateConversionUtil.cpp](https://github.com/ChristopherRabotin/GMAT/blob/37201a6290e7f7b941bc98ee973a527a5857104b/src/base/util/StateConversionUtil.cpp).
-///
-/// :type args: tuples
-/// :rtype: Orbit
 #[derive(Copy, Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "python", pyclass(from_py_object, name = "Orbit"))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
@@ -384,7 +381,7 @@ impl CartesianState {
     /// Raises an error if the frames do not match (epochs do not need to match).
     ///
     /// :type other: Orbit
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[float, float]
     pub fn abs_difference(&self, other: &Self) -> PhysicsResult<(f64, f64)> {
         Ok((self.abs_pos_diff_km(other)?, self.abs_vel_diff_km_s(other)?))
     }
@@ -430,7 +427,7 @@ impl CartesianState {
     /// Raises an error if the frames do not match, if the position is zero or the velocity is zero.
     ///
     /// :type other: Orbit
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[float, float]
     pub fn rel_difference(&self, other: &Self) -> PhysicsResult<(f64, f64)> {
         Ok((self.rel_pos_diff(other)?, self.rel_vel_diff(other)?))
     }

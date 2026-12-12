@@ -25,10 +25,14 @@ use crate::hifitime::Epoch;
 use crate::math::Vector3;
 use crate::math::cartesian::CartesianState;
 use crate::math::units::*;
+use crate::naif::daf::DAFError;
+use crate::naif::spk::summary::SPKSummaryRecord;
 use crate::prelude::Frame;
 
 /// **Limitation:** no translation or rotation may have more than 8 nodes.
 pub const MAX_TREE_DEPTH: usize = 8;
+
+type SpkHop<'a> = (&'a SPKSummaryRecord, usize, usize);
 
 impl Almanac {
     /// Returns the Cartesian state (or position only if compute_velocity=false) of the target frame as seen from the observer frame at the provided epoch, and optionally given the aberration correction.
@@ -48,11 +52,12 @@ impl Almanac {
     /// This function performs a recursion of no more than twice the [MAX_TREE_DEPTH].
     ///
     /// # Algorithm
-    /// 1.  Find the common ancestor of the `target_frame` and `observer_frame` in the ephemeris tree using `common_ephemeris_path`.
-    /// 2.  Initialize the state vectors for both the forward (observer to common ancestor) and backward (target to common ancestor) paths.
-    /// 3.  Iteratively traverse the ephemeris tree from the observer and target frames up to the common ancestor, accumulating the state vectors at each step using `translation_parts_to_parent`.
-    /// 4.  If aberration corrections are requested, calculate the one-way light time and apply the correction to the target's position.
-    /// 5.  The final state is the difference between the backward and forward state vectors.
+    /// 1.  Walk backward up the ephemeris tree from both the target and observer frames in lockstep until their branches meet at a common ancestor,
+    ///     stopping at the pre-computed ephemeris root and recording each resolved SPK summary hop along the way.
+    /// 2.  Accumulate the state vectors along the forward (observer to common ancestor) and backward (target to common ancestor) hops using `evaluate_spk_summary`,
+    ///     rotating the accumulated state "up" whenever a parent hop has a different orientation.
+    /// 3.  If aberration corrections are requested, calculate the one-way light time and apply the correction to the target's position.
+    /// 4.  The final state is the difference between the backward and forward state vectors.
     pub(crate) fn translate(
         &self,
         target_id: NaifId,
@@ -67,7 +72,9 @@ impl Almanac {
         }
 
         // If there is no frame info, the user hasn't loaded this frame, but might still want to compute a translation.
-        if let Ok(obs_frame_info) = self.frame_info(observer_frame) {
+        if !observer_frame.is_geodetic()
+            && let Ok(obs_frame_info) = self.frame_info(observer_frame)
+        {
             // User has loaded the planetary data for this frame, so let's use that as the observer frame.
             observer_frame = obs_frame_info;
         }
@@ -77,107 +84,178 @@ impl Almanac {
 
         match ab_corr {
             None => {
-                // Geometric case (no aberration correction)
-                let (node_count, _path, common_node) =
-                    self.common_ephemeris_path(observer_id, target_id, epoch_et_s)?;
+                // Geometric case (no aberration correction).
+                // Walk backward up the ephemeris tree from both the target and observer in lockstep
+                // until their branches meet at their lowest common ancestor. Caching the root lets
+                // us stop at the top of the tree, and recording each resolved SPK summary lets us
+                // evaluate every hop directly without searching the SPK index a second time.
+                let root = self.try_find_ephemeris_root()?;
 
-                // The `fwrd` variables store the state of the observer frame relative to the common ancestor.
-                let (mut pos_fwrd, mut vel_fwrd, mut frame_fwrd) = if observer_id == common_node {
-                    // Observer is the common ancestor, so state is zero.
-                    (Vector3::zeros(), Vector3::zeros(), observer_frame)
-                } else {
-                    self.translation_parts_to_parent(observer_id, epoch_et_s, compute_velocity)?
-                };
+                // Forward branch: observer -> ... -> common ancestor.
+                // `fwd_nodes[i]` is the ephemeris ID after `i` hops; `fwd_hops[i]` transitions `fwd_nodes[i] -> fwd_nodes[i + 1]`.
+                let mut fwd_nodes = [0_i32; MAX_TREE_DEPTH + 1];
+                let mut fwd_hops: [Option<SpkHop<'_>>; MAX_TREE_DEPTH] = [None; MAX_TREE_DEPTH];
+                fwd_nodes[0] = observer_id;
+                let mut fwd_len = 0_usize;
 
-                // The `bwrd` variables store the state of the target frame relative to the common ancestor.
-                let (mut pos_bwrd, mut vel_bwrd, mut frame_bwrd) = if target_id == common_node {
-                    // Target is the common ancestor, so state is zero.
-                    (
-                        Vector3::zeros(),
-                        Vector3::zeros(),
-                        observer_frame.with_ephem(target_id),
-                    )
-                } else {
-                    self.translation_parts_to_parent(target_id, epoch_et_s, compute_velocity)?
-                };
+                // Backward branch: target -> ... -> common ancestor.
+                // `bwd_nodes[i]` is the ephemeris ID after `i` hops; `bwd_hops[i]` transitions `bwd_nodes[i] -> bwd_nodes[i + 1]`.
+                let mut bwd_nodes = [0_i32; MAX_TREE_DEPTH + 1];
+                let mut bwd_hops: [Option<SpkHop<'_>>; MAX_TREE_DEPTH] = [None; MAX_TREE_DEPTH];
+                bwd_nodes[0] = target_id;
+                let mut bwd_len = 0_usize;
 
-                // Traverse the ephemeris tree from both the observer and target up to the common ancestor.
-                for _ in 0..node_count {
-                    if !frame_fwrd.ephem_origin_id_match(common_node) {
-                        // Accumulate the state from the current forward frame to its parent.
-                        let (cur_pos_fwrd, cur_vel_fwrd, cur_frame_fwrd) = self
-                            .translation_parts_to_parent(
-                                frame_fwrd.ephemeris_id,
-                                epoch_et_s,
-                                compute_velocity,
-                            )?;
+                // Advance each branch one parent hop per iteration and stop as soon as either branch
+                // hits a node already visited by the other (e.g., Earth and Moon both meet at EMB
+                // in a single step without ever climbing to SSB).
+                let (matched_fwd_len, matched_bwd_len) = 'search: {
+                    for _ in 0..MAX_TREE_DEPTH {
+                        let cur_bwd = bwd_nodes[bwd_len];
+                        let cur_fwd = fwd_nodes[fwd_len];
 
-                        // Frame check on the translation in case one of the loaded SPK files has a different orientation
-                        if cur_frame_fwrd.orientation_id != frame_fwrd.orientation_id {
-                            // Great, we've got a mixed orientation ephem, so we need to rotate the accumulated state data to the parent's orientation.
-                            // Rotating "up" reduces the number of rotations because the leaves _might_ be in non ICRS but the DE files always are.
-                            let prev_state = self
-                                .rotate_state_to(
-                                    pos_fwrd,
-                                    vel_fwrd,
-                                    frame_fwrd,
-                                    cur_frame_fwrd,
-                                    epoch,
-                                )
-                                .context(TranslationMixedOrientationSnafu {
-                                    from: FrameUid::from(frame_fwrd),
-                                    to: FrameUid::from(cur_frame_fwrd),
-                                    epoch,
-                                })?;
-                            pos_fwrd = prev_state.radius_km;
-                            vel_fwrd = prev_state.velocity_km_s;
+                        // Step the target (backward) branch up to its parent, unless already at the root.
+                        if cur_bwd != root {
+                            let (summary, spk_no, _daf_idx, idx_in_spk) =
+                                self.spk_summary_at_epoch(cur_bwd, epoch_et_s)?;
+                            let next_bwd = summary.center_id;
+                            bwd_hops[bwd_len] = Some((summary, spk_no, idx_in_spk));
+                            bwd_len += 1;
+                            bwd_nodes[bwd_len] = next_bwd;
+
+                            // If this parent is already on the observer's visited branch, we've found the common ancestor.
+                            if let Some(pos) =
+                                fwd_nodes[..=fwd_len].iter().position(|&id| id == next_bwd)
+                            {
+                                break 'search (pos, bwd_len);
+                            }
                         }
 
-                        pos_fwrd += cur_pos_fwrd;
-                        vel_fwrd += cur_vel_fwrd;
-                        frame_fwrd = cur_frame_fwrd;
-                    }
+                        // Step the observer (forward) branch up to its parent, unless already at the root.
+                        if cur_fwd != root {
+                            let (summary, spk_no, _daf_idx, idx_in_spk) =
+                                self.spk_summary_at_epoch(cur_fwd, epoch_et_s)?;
+                            let next_fwd = summary.center_id;
+                            fwd_hops[fwd_len] = Some((summary, spk_no, idx_in_spk));
+                            fwd_len += 1;
+                            fwd_nodes[fwd_len] = next_fwd;
 
-                    if !frame_bwrd.ephem_origin_id_match(common_node) {
-                        // Accumulate the state from the current backward frame to its parent.
-                        let (cur_pos_bwrd, cur_vel_bwrd, cur_frame_bwrd) = self
-                            .translation_parts_to_parent(
-                                frame_bwrd.ephemeris_id,
-                                epoch_et_s,
-                                compute_velocity,
-                            )?;
-
-                        // Frame check on the translation in case one of the loaded SPK files has a different orientation
-                        if cur_frame_bwrd.orientation_id != frame_bwrd.orientation_id {
-                            // Great, we've got a mixed orientation ephem, so we need to rotate the accumulated state data to the parent's orientation.
-                            // Rotating "up" reduces the number of rotations because the leaves _might_ be in non ICRS but the DE files always are.
-                            let prev_state = self
-                                .rotate_state_to(
-                                    pos_bwrd,
-                                    vel_bwrd,
-                                    frame_bwrd,
-                                    cur_frame_bwrd,
-                                    epoch,
-                                )
-                                .context(TranslationMixedOrientationSnafu {
-                                    from: FrameUid::from(frame_fwrd),
-                                    to: FrameUid::from(cur_frame_bwrd),
-                                    epoch,
-                                })?;
-                            pos_bwrd = prev_state.radius_km;
-                            vel_bwrd = prev_state.velocity_km_s;
+                            // If this parent is already on the target's visited branch, we've found the common ancestor.
+                            if let Some(pos) =
+                                bwd_nodes[..=bwd_len].iter().position(|&id| id == next_fwd)
+                            {
+                                break 'search (fwd_len, pos);
+                            }
                         }
 
-                        pos_bwrd += cur_pos_bwrd;
-                        vel_bwrd += cur_vel_bwrd;
-                        frame_bwrd = cur_frame_bwrd;
+                        // Both branches reached the ephemeris root without intersecting: disjoint trees.
+                        if bwd_nodes[bwd_len] == root && fwd_nodes[fwd_len] == root {
+                            return Err(EphemerisError::TranslationOrigin {
+                                from: Frame::from_ephem_icrs(observer_id).into(),
+                                to: Frame::from_ephem_icrs(target_id).into(),
+                                epoch,
+                            });
+                        }
                     }
+
+                    return Err(EphemerisError::SPK {
+                        action: "computing common path between frames",
+                        source: Box::new(DAFError::MaxRecursionDepth),
+                    });
+                };
+
+                // The `fwrd` variables accumulate the state of the observer frame relative to the common ancestor.
+                // If `matched_fwd_len == 0`, the observer itself is the common ancestor, so its state stays zero.
+                let mut pos_fwrd = Vector3::zeros();
+                let mut vel_fwrd = Vector3::zeros();
+                let mut orient_fwrd = observer_frame.orientation_id;
+                let mut ephem_fwrd = observer_id;
+
+                for (step, hop) in fwd_hops[..matched_fwd_len].iter().enumerate() {
+                    let (summary, spk_no, idx_in_spk) =
+                        hop.expect("hop within matched_fwd_len must be Some");
+
+                    // Evaluate this hop's translation from the current forward frame to its parent.
+                    let (cur_pos, cur_vel) = self.evaluate_spk_summary(
+                        summary,
+                        spk_no,
+                        idx_in_spk,
+                        epoch_et_s,
+                        compute_velocity,
+                    )?;
+
+                    // Frame check on the translation in case one of the loaded SPK files has a different orientation.
+                    // On `step == 0` there is no prior accumulated state to rotate; from `step >= 1` onward,
+                    // if the parent hop uses a different orientation than what we accumulated so far, rotate the
+                    // previously accumulated state "up" into the parent's orientation before adding this hop.
+                    // Rotating "up" reduces the number of rotations because the leaves _might_ be in non-ICRS
+                    // (e.g. a spacecraft SPK) whereas the DE planetary files higher up the tree always are.
+                    if step > 0 && summary.frame_id != orient_fwrd {
+                        let from_frame = Frame::new(ephem_fwrd, orient_fwrd);
+                        let to_frame = Frame::from(summary.center_frame_uid());
+                        let prev_state = self
+                            .rotate_state_to(pos_fwrd, vel_fwrd, from_frame, to_frame, epoch)
+                            .context(TranslationMixedOrientationSnafu {
+                                from: FrameUid::from(from_frame),
+                                to: FrameUid::from(to_frame),
+                                epoch,
+                            })?;
+                        pos_fwrd = prev_state.radius_km;
+                        vel_fwrd = prev_state.velocity_km_s;
+                    }
+
+                    pos_fwrd += cur_pos;
+                    vel_fwrd += cur_vel;
+                    orient_fwrd = summary.frame_id;
+                    ephem_fwrd = summary.center_id;
                 }
 
-                let orient_id = if target_id == common_node {
-                    frame_fwrd.orientation_id
+                // The `bwrd` variables accumulate the state of the target frame relative to the common ancestor.
+                // If `matched_bwd_len == 0`, the target itself is the common ancestor, so its state stays zero.
+                let mut pos_bwrd = Vector3::zeros();
+                let mut vel_bwrd = Vector3::zeros();
+                let mut orient_bwrd = observer_frame.orientation_id;
+                let mut ephem_bwrd = target_id;
+                for (step, hop) in bwd_hops[..matched_bwd_len].iter().enumerate() {
+                    let (summary, spk_no, idx_in_spk) =
+                        hop.expect("hop within matched_bwd_len must be Some");
+
+                    // Evaluate this hop's translation from the current backward frame to its parent.
+                    let (cur_pos, cur_vel) = self.evaluate_spk_summary(
+                        summary,
+                        spk_no,
+                        idx_in_spk,
+                        epoch_et_s,
+                        compute_velocity,
+                    )?;
+
+                    // Same as on the forward branch: if we have already accumulated state in a different orientation,
+                    // rotate the previously accumulated state "up" to match this parent hop's orientation before adding.
+                    if step > 0 && summary.frame_id != orient_bwrd {
+                        let from_frame = Frame::new(ephem_bwrd, orient_bwrd);
+                        let to_frame = Frame::from(summary.center_frame_uid());
+                        let prev_state = self
+                            .rotate_state_to(pos_bwrd, vel_bwrd, from_frame, to_frame, epoch)
+                            .context(TranslationMixedOrientationSnafu {
+                                from: FrameUid::from(from_frame),
+                                to: FrameUid::from(to_frame),
+                                epoch,
+                            })?;
+                        pos_bwrd = prev_state.radius_km;
+                        vel_bwrd = prev_state.velocity_km_s;
+                    }
+
+                    pos_bwrd += cur_pos;
+                    vel_bwrd += cur_vel;
+                    orient_bwrd = summary.frame_id;
+                    ephem_bwrd = summary.center_id;
+                }
+
+                // The resulting state is expressed in the orientation of the common-ancestor hop:
+                // if the target was already the common ancestor (no backward hops), use the forward branch's orientation.
+                let orient_id = if matched_bwd_len == 0 {
+                    orient_fwrd
                 } else {
-                    frame_bwrd.orientation_id
+                    orient_bwrd
                 };
 
                 // The final state is the difference between the state of the target and the observer, both relative to the common ancestor.

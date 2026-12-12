@@ -30,6 +30,8 @@ mod enc_dec;
 #[cfg_attr(feature = "python", pyo3(module = "anise.instrument"))]
 pub enum FovShape {
     /// Circular Field of View (e.g., simple antenna, laser)
+    ///
+    /// :type half_angle_deg: float
     Conical { half_angle_deg: f64 },
     /// Rectangular Field of View (e.g., camera sensors)
     ///
@@ -37,6 +39,9 @@ pub enum FovShape {
     /// * +Z is the Boresight
     /// * +X is the "Width" direction
     /// * +Y is the "Height" direction
+    ///
+    /// :type x_half_angle_deg: float
+    /// :type y_half_angle_deg: float
     Rectangular {
         x_half_angle_deg: f64,
         y_half_angle_deg: f64,
@@ -59,6 +64,10 @@ impl fmt::Display for FovShape {
 
 /// Instrument is defined by a mounting Euler Parameter, a mounting translation ("level arm"), and a field of view of the instrument.
 /// Notations: frame N is inertial; frame B is body; frame I is instrument.
+///
+/// :type q_to_i: Quaternion
+/// :type offset: numpy.ndarray
+/// :type fov: FovShape
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.instrument"))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]

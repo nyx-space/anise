@@ -222,7 +222,7 @@ impl Ellipsoid {
 
     /// Allows for pickling the object
     ///
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[float, float | None, float | None]
     fn __getnewargs__(&self) -> Result<(f64, Option<f64>, Option<f64>), PyErr> {
         Ok((
             self.semi_major_equatorial_radius_km,

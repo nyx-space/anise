@@ -23,6 +23,7 @@ use crate::naif::daf::datatypes::{
     Type3ChebyshevSet,
 };
 use crate::naif::daf::{DAFError, DafDataType, NAIFDataSet, NAIFSummaryRecord};
+use crate::naif::spk::summary::SPKSummaryRecord;
 use crate::prelude::Frame;
 
 #[cfg(feature = "python")]
@@ -44,11 +45,25 @@ impl Almanac {
         compute_velocity: bool,
     ) -> Result<(Vector3, Vector3, Frame), EphemerisError> {
         // First, let's find the SPK summary for this frame.
-        let (summary, spk_no, daf_idx, idx_in_spk) =
+        let (summary, spk_no, _daf_idx, idx_in_spk) =
             self.spk_summary_at_epoch(source_ephem_id, epoch_et_s)?;
 
         let new_frame = Frame::from(summary.center_frame_uid());
+        let (pos_km, vel_km_s) =
+            self.evaluate_spk_summary(summary, spk_no, idx_in_spk, epoch_et_s, compute_velocity)?;
 
+        Ok((pos_km, vel_km_s, new_frame))
+    }
+
+    /// Evaluates an already-resolved SPK summary record without re-searching the SPK index or re-reading the summary block.
+    pub(crate) fn evaluate_spk_summary(
+        &self,
+        summary: &SPKSummaryRecord,
+        spk_no: usize,
+        idx_in_spk: usize,
+        epoch_et_s: f64,
+        compute_velocity: bool,
+    ) -> Result<(Vector3, Vector3), EphemerisError> {
         // This should not fail because we've fetched the spk_no from above with the spk_summary_at_epoch call.
         let (_, spk_data) = self
             .spk_data
@@ -59,7 +74,7 @@ impl Almanac {
         let (pos_km, vel_km_s) = match summary.data_type()? {
             DafDataType::Type1ModifiedDifferenceArray => {
                 let data = spk_data
-                    .nth_data::<ModifiedDiffType1>(daf_idx, idx_in_spk)
+                    .data_from_summary::<ModifiedDiffType1>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -68,7 +83,7 @@ impl Almanac {
             }
             DafDataType::Type2ChebyshevTriplet => {
                 let data = spk_data
-                    .nth_data::<Type2ChebyshevSet>(daf_idx, idx_in_spk)
+                    .data_from_summary::<Type2ChebyshevSet>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -77,7 +92,7 @@ impl Almanac {
             }
             DafDataType::Type3ChebyshevSextuplet => {
                 let data = spk_data
-                    .nth_data::<Type3ChebyshevSet>(daf_idx, idx_in_spk)
+                    .data_from_summary::<Type3ChebyshevSet>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -86,7 +101,7 @@ impl Almanac {
             }
             DafDataType::Type8LagrangeEqualStep => {
                 let data = spk_data
-                    .nth_data::<LagrangeSetType8>(daf_idx, idx_in_spk)
+                    .data_from_summary::<LagrangeSetType8>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -95,7 +110,7 @@ impl Almanac {
             }
             DafDataType::Type9LagrangeUnequalStep => {
                 let data = spk_data
-                    .nth_data::<LagrangeSetType9>(daf_idx, idx_in_spk)
+                    .data_from_summary::<LagrangeSetType9>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -104,7 +119,7 @@ impl Almanac {
             }
             DafDataType::Type12HermiteEqualStep => {
                 let data = spk_data
-                    .nth_data::<HermiteSetType12>(daf_idx, idx_in_spk)
+                    .data_from_summary::<HermiteSetType12>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -113,7 +128,7 @@ impl Almanac {
             }
             DafDataType::Type13HermiteUnequalStep => {
                 let data = spk_data
-                    .nth_data::<HermiteSetType13>(daf_idx, idx_in_spk)
+                    .data_from_summary::<HermiteSetType13>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -122,7 +137,7 @@ impl Almanac {
             }
             DafDataType::Type21ExtendedModifiedDifferenceArray => {
                 let data = spk_data
-                    .nth_data::<ModifiedDiffType21>(daf_idx, idx_in_spk)
+                    .data_from_summary::<ModifiedDiffType21>(summary, idx_in_spk)
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
@@ -132,15 +147,15 @@ impl Almanac {
             dtype => {
                 return Err(EphemerisError::SPK {
                     action: "translation to parent",
-                    source: DAFError::UnsupportedDatatype {
+                    source: Box::new(DAFError::UnsupportedDatatype {
                         dtype,
                         kind: "SPK computations",
-                    },
+                    }),
                 });
             }
         };
 
-        Ok((pos_km, vel_km_s, new_frame))
+        Ok((pos_km, vel_km_s))
     }
 
     /// Performs the GEOMETRIC translation to the parent.
@@ -170,7 +185,7 @@ impl Almanac {
 impl Almanac {
     /// Returns the state of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
     ///
-    /// :type source_id: int
+    /// :type source_ephem_id: int
     /// :type epoch: Epoch
     /// :rtype: Orbit
     pub fn state_to_parent(
@@ -192,7 +207,7 @@ impl Almanac {
     /// Returns the position of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
     /// Important: the Orbit's velocity will be zeroed in this call.
     ///
-    /// :type source_id: int
+    /// :type source_ephem_id: int
     /// :type epoch: Epoch
     /// :rtype: Orbit
     pub fn position_to_parent(

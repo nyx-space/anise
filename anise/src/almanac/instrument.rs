@@ -30,10 +30,10 @@ impl Almanac {
 
         Err(AlmanacError::TLDataSet {
             action: "instrument from ID",
-            source: DataSetError::DataSetLut {
+            source: Box::new(DataSetError::DataSetLut {
                 action: "seeking location by ID",
                 source: LutError::UnknownId { id },
-            },
+            }),
         })
     }
 
@@ -47,12 +47,12 @@ impl Almanac {
 
         Err(AlmanacError::TLDataSet {
             action: "instrument from name",
-            source: DataSetError::DataSetLut {
+            source: Box::new(DataSetError::DataSetLut {
                 action: "seeking location by name",
                 source: LutError::UnknownName {
                     name: name.to_string(),
                 },
-            },
+            }),
         })
     }
 

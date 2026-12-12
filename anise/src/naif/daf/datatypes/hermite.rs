@@ -14,7 +14,7 @@ use snafu::{ResultExt, ensure};
 
 use crate::errors::{DecodingError, IntegrityError, TooFewDoublesSnafu};
 use crate::math::interpolation::{
-    InterpDecodingSnafu, InterpolationError, MAX_SAMPLES, hermite_eval, hermite_eval_no_deriv,
+    InterpDecodingSnafu, InterpolationError, MAX_SAMPLES, hermite_eval_state,
 };
 use crate::naif::daf::NAIFSummaryRecord;
 use crate::{
@@ -166,7 +166,8 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType12<'a> {
             });
         }
 
-        let delta_t_s = epoch_et_s - self.first_state_epoch.to_et_seconds();
+        let first_et_s = self.first_state_epoch.to_et_seconds();
+        let delta_t_s = epoch_et_s - first_et_s;
         let step_size_s = self.step_size.to_seconds();
         // A zero step size comes straight from the footer, which from_f64_slice only checks
         // for finiteness, so the division below yields an infinite index that saturates the
@@ -197,84 +198,28 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType12<'a> {
             first_idx = max_first_idx;
         }
 
-        // Statically allocated arrays of the maximum number of samples
         let mut epochs = [0.0; MAX_SAMPLES];
-        let mut xs = [0.0; MAX_SAMPLES];
-        let mut ys = [0.0; MAX_SAMPLES];
-        let mut zs = [0.0; MAX_SAMPLES];
-        let mut vxs = [0.0; MAX_SAMPLES];
-        let mut vys = [0.0; MAX_SAMPLES];
-        let mut vzs = [0.0; MAX_SAMPLES];
         for (cno, idx) in (first_idx..first_idx + self.samples).enumerate() {
-            let record = self.nth_record(idx).context(InterpDecodingSnafu)?;
-            xs[cno] = record.x_km;
-            ys[cno] = record.y_km;
-            zs[cno] = record.z_km;
-            vxs[cno] = record.vx_km_s;
-            vys[cno] = record.vy_km_s;
-            vzs[cno] = record.vz_km_s;
-            epochs[cno] = (self.first_state_epoch + (idx as f64) * self.step_size).to_et_seconds();
+            epochs[cno] = first_et_s + (idx as f64) * step_size_s;
         }
 
-        let (pos_km, vel_km_s) = if compute_derivative {
-            // Build the interpolation polynomials making sure to limit the slices to exactly the number of items we actually used
-            let (x_km, vx_km_s) = hermite_eval(
-                &epochs[..self.samples],
-                &xs[..self.samples],
-                &vxs[..self.samples],
-                epoch_et_s,
-            )?;
+        let start = first_idx * 6;
+        let end = (first_idx + self.samples) * 6;
+        let states = self
+            .record_data
+            .get(start..end)
+            .ok_or(DecodingError::InaccessibleBytes {
+                start,
+                end,
+                size: self.record_data.len(),
+            })
+            .context(InterpDecodingSnafu)?;
 
-            let (y_km, vy_km_s) = hermite_eval(
-                &epochs[..self.samples],
-                &ys[..self.samples],
-                &vys[..self.samples],
-                epoch_et_s,
-            )?;
-
-            let (z_km, vz_km_s) = hermite_eval(
-                &epochs[..self.samples],
-                &zs[..self.samples],
-                &vzs[..self.samples],
-                epoch_et_s,
-            )?;
-
-            // And build the result
-            let pos_km = Vector3::new(x_km, y_km, z_km);
-            let vel_km_s = Vector3::new(vx_km_s, vy_km_s, vz_km_s);
-
-            (pos_km, vel_km_s)
+        if compute_derivative {
+            hermite_eval_state::<true>(&epochs[..self.samples], states, epoch_et_s)
         } else {
-            // Even without computing the derivatives, Hermite requires the derivative inputs.
-
-            let x_km = hermite_eval_no_deriv(
-                &epochs[..self.samples],
-                &xs[..self.samples],
-                &vxs[..self.samples],
-                epoch_et_s,
-            )?;
-
-            let y_km = hermite_eval_no_deriv(
-                &epochs[..self.samples],
-                &ys[..self.samples],
-                &vys[..self.samples],
-                epoch_et_s,
-            )?;
-
-            let z_km = hermite_eval_no_deriv(
-                &epochs[..self.samples],
-                &zs[..self.samples],
-                &vzs[..self.samples],
-                epoch_et_s,
-            )?;
-            // And build the result
-            let pos_km = Vector3::new(x_km, y_km, z_km);
-            let vel_km_s = Vector3::zeros();
-
-            (pos_km, vel_km_s)
-        };
-
-        Ok((pos_km, vel_km_s))
+            hermite_eval_state::<false>(&epochs[..self.samples], states, epoch_et_s)
+        }
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -462,13 +407,7 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType13<'a> {
             });
         }
         // Check that we even have interpolation data for that time
-        let last_epoch =
-            *self
-                .epoch_data
-                .last()
-                .ok_or(InterpolationError::MissingInterpolationData {
-                    epoch: Epoch::from_et_seconds(epoch_et_s),
-                })?;
+        let last_epoch = self.epoch_data[self.epoch_data.len() - 1];
         // The out-of-domain error below builds epochs from these bounds, and hifitime panics on
         // a non-finite value. check_integrity is not run on the query path, so reject them here.
         if !self.epoch_data[0].is_finite() || !last_epoch.is_finite() {
@@ -567,84 +506,31 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType13<'a> {
                     first_idx = last_idx - self.samples;
                 }
 
-                // Statically allocated arrays of the maximum number of samples
-                let mut epochs = [0.0; MAX_SAMPLES];
-                let mut xs = [0.0; MAX_SAMPLES];
-                let mut ys = [0.0; MAX_SAMPLES];
-                let mut zs = [0.0; MAX_SAMPLES];
-                let mut vxs = [0.0; MAX_SAMPLES];
-                let mut vys = [0.0; MAX_SAMPLES];
-                let mut vzs = [0.0; MAX_SAMPLES];
-                for (cno, idx) in (first_idx..last_idx).enumerate() {
-                    let record = self.nth_record(idx).context(InterpDecodingSnafu)?;
-                    xs[cno] = record.x_km;
-                    ys[cno] = record.y_km;
-                    zs[cno] = record.z_km;
-                    vxs[cno] = record.vx_km_s;
-                    vys[cno] = record.vy_km_s;
-                    vzs[cno] = record.vz_km_s;
-                    epochs[cno] = self.epoch_data[idx];
-                }
+                let start = first_idx * 6;
+                let end = last_idx * 6;
+                let states = self
+                    .state_data
+                    .get(start..end)
+                    .ok_or(DecodingError::InaccessibleBytes {
+                        start,
+                        end,
+                        size: self.state_data.len(),
+                    })
+                    .context(InterpDecodingSnafu)?;
 
-                let (pos_km, vel_km_s) = if compute_derivative {
-                    // Build the interpolation polynomials making sure to limit the slices to exactly the number of items we actually used
-                    let (x_km, vx_km_s) = hermite_eval(
-                        &epochs[..self.samples],
-                        &xs[..self.samples],
-                        &vxs[..self.samples],
+                if compute_derivative {
+                    hermite_eval_state::<true>(
+                        &self.epoch_data[first_idx..last_idx],
+                        states,
                         epoch_et_s,
-                    )?;
-
-                    let (y_km, vy_km_s) = hermite_eval(
-                        &epochs[..self.samples],
-                        &ys[..self.samples],
-                        &vys[..self.samples],
-                        epoch_et_s,
-                    )?;
-
-                    let (z_km, vz_km_s) = hermite_eval(
-                        &epochs[..self.samples],
-                        &zs[..self.samples],
-                        &vzs[..self.samples],
-                        epoch_et_s,
-                    )?;
-
-                    // And build the result
-                    let pos_km = Vector3::new(x_km, y_km, z_km);
-                    let vel_km_s = Vector3::new(vx_km_s, vy_km_s, vz_km_s);
-
-                    (pos_km, vel_km_s)
+                    )
                 } else {
-                    // Even without computing the derivatives, Hermite requires the derivative inputs.
-
-                    let x_km = hermite_eval_no_deriv(
-                        &epochs[..self.samples],
-                        &xs[..self.samples],
-                        &vxs[..self.samples],
+                    hermite_eval_state::<false>(
+                        &self.epoch_data[first_idx..last_idx],
+                        states,
                         epoch_et_s,
-                    )?;
-
-                    let y_km = hermite_eval_no_deriv(
-                        &epochs[..self.samples],
-                        &ys[..self.samples],
-                        &vys[..self.samples],
-                        epoch_et_s,
-                    )?;
-
-                    let z_km = hermite_eval_no_deriv(
-                        &epochs[..self.samples],
-                        &zs[..self.samples],
-                        &vzs[..self.samples],
-                        epoch_et_s,
-                    )?;
-                    // And build the result
-                    let pos_km = Vector3::new(x_km, y_km, z_km);
-                    let vel_km_s = Vector3::zeros();
-
-                    (pos_km, vel_km_s)
-                };
-
-                Ok((pos_km, vel_km_s))
+                    )
+                }
             }
         }
     }
