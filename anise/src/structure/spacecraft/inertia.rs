@@ -21,6 +21,14 @@ use pyo3::types::{PyBytes, PyType};
 use crate::NaifId;
 
 /// Inertial tensor definition
+///
+/// :type orientation_id: int
+/// :type i_xx_kgm2: float
+/// :type i_yy_kgm2: float
+/// :type i_zz_kgm2: float
+/// :type i_xy_kgm2: float
+/// :type i_xz_kgm2: float
+/// :type i_yz_kgm2: float
 #[cfg_attr(
     feature = "python",
     pyclass(from_py_object, get_all, set_all, module = "anise.astro")
@@ -29,18 +37,25 @@ use crate::NaifId;
 #[cfg_attr(feature = "metaload", derive(serde_dhall::StaticType))]
 pub struct Inertia {
     /// Inertia tensor reference frame hash
+    /// :rtype: int
     pub orientation_id: NaifId,
     /// Moment of inertia about the X axis, in kg \cdot m^2
+    /// :rtype: float
     pub i_xx_kgm2: f64,
     /// Moment of inertia about the Y axis, in kg \cdot m^2
+    /// :rtype: float
     pub i_yy_kgm2: f64,
     /// Moment of inertia about the Z axis, in kg \cdot m^2
+    /// :rtype: float
     pub i_zz_kgm2: f64,
     /// Inertia cross product of the X and Y axes, in kg \cdot m^2
+    /// :rtype: float
     pub i_xy_kgm2: f64,
-    /// Inertia cross product of the X and Y axes, in kg \cdot m^2
+    /// Inertia cross product of the X and Z axes, in kg \cdot m^2
+    /// :rtype: float
     pub i_xz_kgm2: f64,
     /// Inertia cross product of the Y and Z axes, in kg \cdot m^2
+    /// :rtype: float
     pub i_yz_kgm2: f64,
 }
 

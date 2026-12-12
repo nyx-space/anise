@@ -42,7 +42,7 @@ pub use record::EphemerisRecord;
 /// In Python if you need to build an ephemeris with covariance, initialize with an empty list of
 /// orbit instances and then insert each EphemerisRecord with covariance.
 ///
-/// :type orbit_list: list
+/// :type orbit_list: list[Orbit]
 /// :type object_id: str
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
@@ -474,7 +474,7 @@ impl Ephemeris {
 impl Ephemeris {
     /// Returns the time domain of this ephemeris.
     ///
-    /// :rtype: tuple
+    /// :rtype: tuple[Epoch, Epoch]
     pub fn domain(&self) -> Result<(Epoch, Epoch), EphemerisError> {
         let start = self
             .segments
@@ -510,6 +510,8 @@ impl Ephemeris {
     }
 
     /// Returns the number of records across all segments.
+    ///
+    /// :rtype: int
     pub fn len(&self) -> usize {
         self.segments
             .iter()
@@ -518,6 +520,8 @@ impl Ephemeris {
     }
 
     /// Returns true when no segment contains a record.
+    ///
+    /// :rtype: bool
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -615,7 +619,7 @@ impl Ephemeris {
     ///
     /// :type epoch: Epoch
     /// :type almanac: Almanac
-    /// :rtype: tuple
+    /// :rtype: tuple[Epoch, Covariance] | None
     pub fn nearest_covar_before(
         &self,
         epoch: Epoch,
@@ -629,7 +633,7 @@ impl Ephemeris {
     ///
     /// :type epoch: Epoch
     /// :type almanac: Almanac
-    /// :rtype: tuple
+    /// :rtype: tuple[Epoch, Covariance] | None
     pub fn nearest_covar_after(
         &self,
         epoch: Epoch,
@@ -693,7 +697,7 @@ impl Ephemeris {
     /// :type epoch: Epoch
     /// :type local_frame: LocalFrame
     /// :type almanac: Almanac
-    /// :rtype: Covariance
+    /// :rtype: Covariance | None
     pub fn covar_at(
         &self,
         epoch: Epoch,

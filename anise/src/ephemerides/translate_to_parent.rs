@@ -185,7 +185,7 @@ impl Almanac {
 impl Almanac {
     /// Returns the state of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
     ///
-    /// :type source_id: int
+    /// :type source_ephem_id: int
     /// :type epoch: Epoch
     /// :rtype: Orbit
     pub fn state_to_parent(
@@ -207,7 +207,7 @@ impl Almanac {
     /// Returns the position of the object ID with respect to its parent in the Almanac in the frame it is defined in the Almanac.
     /// Important: the Orbit's velocity will be zeroed in this call.
     ///
-    /// :type source_id: int
+    /// :type source_ephem_id: int
     /// :type epoch: Epoch
     /// :rtype: Orbit
     pub fn position_to_parent(

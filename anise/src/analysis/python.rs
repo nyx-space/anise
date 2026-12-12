@@ -32,7 +32,7 @@ impl Almanac {
     ///
     /// :type report: ReportScalars
     /// :type time_series: TimeSeries
-    /// :rtype: dict
+    /// :rtype: dict[str, dict[str, float]]
     #[pyo3(name = "report_scalars")]
     pub fn py_report_scalars(
         &self,
@@ -73,7 +73,7 @@ impl Almanac {
     /// :type event: Event
     /// :type start_epoch: Epoch
     /// :type end_epoch: Epoch
-    /// :rtype: list
+    /// :rtype: list[EventDetails]
     #[pyo3(name = "report_events", signature=(state_spec, event, start_epoch, end_epoch))]
     #[allow(clippy::identity_op)]
     fn py_report_events(
@@ -98,7 +98,7 @@ impl Almanac {
     /// :type event: Event
     /// :type start_epoch: Epoch
     /// :type end_epoch: Epoch
-    /// :rtype: list
+    /// :rtype: list[EventArc]
     #[pyo3(name = "report_event_arcs")]
     fn py_report_event_arcs(
         &self,
@@ -121,7 +121,7 @@ impl Almanac {
     /// :type end_epoch: Epoch
     /// :type sample_rate: Duration
     /// :type obstructing_body: Frame, optional
-    /// :rtype: list
+    /// :rtype: list[VisibilityArc]
     #[pyo3(name = "report_visibility_arcs", signature=(state_spec, location_id, start_epoch, end_epoch, sample_rate, obstructing_body=None))]
     #[allow(clippy::too_many_arguments)]
     fn py_report_visibility_arcs(
@@ -151,83 +151,124 @@ impl Almanac {
 #[pyclass(from_py_object)]
 #[pyo3(module = "anise.analysis", name = "ScalarExpr", get_all, set_all)]
 pub enum PyScalarExpr {
+    /// :type _0: float
     Constant(f64),
     /// Mean radius of the provided body, must be loaded in the almanac
+    /// :type celestial_object: int
     MeanEquatorialRadius {
         celestial_object: i32,
     },
+    /// :type celestial_object: int
     SemiMajorEquatorialRadius {
         celestial_object: i32,
     },
+    /// :type celestial_object: int
     SemiMinorEquatorialRadius {
         celestial_object: i32,
     },
+    /// :type celestial_object: int
     PolarRadius {
         celestial_object: i32,
     },
+    /// :type celestial_object: int
     Flattening {
         celestial_object: i32,
     },
+    /// :type celestial_object: int
     GravParam {
         celestial_object: i32,
     },
+    /// :type _0: ScalarExpr
     Abs(Py<PyScalarExpr>),
+    /// :type a: ScalarExpr
+    /// :type b: ScalarExpr
     Add {
         a: Py<PyScalarExpr>,
         b: Py<PyScalarExpr>,
     },
+    /// :type a: ScalarExpr
+    /// :type b: ScalarExpr
     Mul {
         a: Py<PyScalarExpr>,
         b: Py<PyScalarExpr>,
     },
+    /// :type _0: ScalarExpr
     Negate(Py<PyScalarExpr>),
+    /// :type _0: ScalarExpr
     Invert(Py<PyScalarExpr>),
+    /// :type _0: ScalarExpr
     Sqrt(Py<PyScalarExpr>),
+    /// :type scalar: ScalarExpr
+    /// :type n: int
     Powi {
         scalar: Py<PyScalarExpr>,
         n: i32,
     },
+    /// :type scalar: ScalarExpr
+    /// :type n: float
     Powf {
         scalar: Py<PyScalarExpr>,
         n: f64,
     },
+    /// :type _0: ScalarExpr
     Cos(Py<PyScalarExpr>),
+    /// :type _0: ScalarExpr
     Sin(Py<PyScalarExpr>),
+    /// :type _0: ScalarExpr
     Tan(Py<PyScalarExpr>),
     /// Compute the arccos, returned in degrees
+    /// :type _0: ScalarExpr
     Acos(Py<PyScalarExpr>),
     /// Compute the arcsin, returned in degrees
+    /// :type _0: ScalarExpr
     Asin(Py<PyScalarExpr>),
     /// Compute the arctan2 (i.e. arctan with quadrant check), returned in degrees
+    /// :type y: ScalarExpr
+    /// :type x: ScalarExpr
     Atan2 {
         y: Py<PyScalarExpr>,
         x: Py<PyScalarExpr>,
     },
     /// Computes v % m
+    /// :type v: ScalarExpr
+    /// :type m: ScalarExpr
     Modulo {
         v: Py<PyScalarExpr>,
         m: Py<PyScalarExpr>,
     },
+    /// :type _0: VectorExpr
     Norm(Py<PyVectorExpr>),
+    /// :type _0: VectorExpr
     NormSquared(Py<PyVectorExpr>),
+    /// :type a: VectorExpr
+    /// :type b: VectorExpr
     DotProduct {
         a: Py<PyVectorExpr>,
         b: Py<PyVectorExpr>,
     },
     /// Angle between two vectors, in degrees
+    /// :type a: VectorExpr
+    /// :type b: VectorExpr
     AngleBetween {
         a: Py<PyVectorExpr>,
         b: Py<PyVectorExpr>,
     },
+    /// :type _0: VectorExpr
     VectorX(Py<PyVectorExpr>),
+    /// :type _0: VectorExpr
     VectorY(Py<PyVectorExpr>),
+    /// :type _0: VectorExpr
     VectorZ(Py<PyVectorExpr>),
+    /// :type _0: OrbitalElement
     Element(OrbitalElement),
     /// Computes the eclipsing percentage due to the eclipsing frame. Aberration correction is that of the state spec.
+    /// :type eclipsing_frame: Frame
     SolarEclipsePercentage {
         eclipsing_frame: Frame,
     },
     /// Computes the occultation percentage of the back_frame due to the front_frame. Aberration correction is that of the state spec.
+    /// :type back_frame: Frame
+    /// :type front_frame: Frame
     OccultationPercentage {
         back_frame: Frame,
         front_frame: Frame,
@@ -237,6 +278,7 @@ pub enum PyScalarExpr {
     /// Compute the local solar time, in hours
     LocalSolarTime(),
     /// Compute the apparent (local) solar time in the observer frame, in hours
+    /// :type obs_frame: Frame
     ApparentSolarTime {
         obs_frame: Frame,
     },
@@ -247,36 +289,54 @@ pub enum PyScalarExpr {
     /// Computes the Sun angle where observer_id is the ID of the spacecraft for example.
     /// If the frame of the state spec is in an Earth frame, then this computes the Sun Probe Earth angle.
     /// Refer to the sun_angle_deg function for detailed documentation.
+    /// :type observer_id: int
     SunAngle {
         observer_id: NaifId,
     },
+    /// :type location_id: int
+    /// :type obstructing_body: Frame | None
     AzimuthFromLocation {
         location_id: i32,
         obstructing_body: Option<Frame>,
     },
+    /// :type location_id: int
+    /// :type obstructing_body: Frame | None
     ElevationFromLocation {
         location_id: i32,
         obstructing_body: Option<Frame>,
     },
+    /// :type location_id: int
+    /// :type obstructing_body: Frame | None
     RangeFromLocation {
         location_id: i32,
         obstructing_body: Option<Frame>,
     },
+    /// :type location_id: int
+    /// :type obstructing_body: Frame | None
     RangeRateFromLocation {
         location_id: i32,
         obstructing_body: Option<Frame>,
     },
+    /// :type location_id: int
+    /// :type obstructing_body: Frame | None
     LightTimeFromLocation {
         location_id: i32,
         obstructing_body: Option<Frame>,
     },
+    /// :type _0: StateSpec
     RicDiff(PyStateSpec),
     /// FovMargin requires the spacecraft frame in sc_observer_frame and the StateSpec **must** be the target location on target obdy (e.g. IAU Moon).
+    /// :type instrument_id: int
+    /// :type sc_dcm_to_body: DcmExpr
+    /// :type target: StateSpec
     FovMargin {
         instrument_id: i32,
         sc_dcm_to_body: Py<PyDcmExpr>,
         target: PyStateSpec,
     },
+    /// :type instrument_id: int
+    /// :type sc_dcm_to_body: DcmExpr
+    /// :type location_id: int
     FovMarginToLocation {
         instrument_id: i32,
         sc_dcm_to_body: Py<PyDcmExpr>,
@@ -485,34 +545,49 @@ impl PyScalarExpr {
 #[pyclass(from_py_object)]
 #[pyo3(module = "anise.analysis", name = "VectorExpr", get_all, set_all)]
 pub enum PyVectorExpr {
-    // Vector with unspecified units, for arbitrary computations
+    /// Vector with unspecified units, for arbitrary computations
+    /// :type x: float
+    /// :type y: float
+    /// :type z: float
     Fixed {
         x: f64,
         y: f64,
         z: f64,
     },
     /// Radius/position vector of this state specification
+    /// :type _0: StateSpec
     Radius(Py<PyStateSpec>),
     /// Velocity vector of this state specification
+    /// :type _0: StateSpec
     Velocity(Py<PyStateSpec>),
     /// Orbital moment (H) vector of this state specification
+    /// :type _0: StateSpec
     OrbitalMomentum(Py<PyStateSpec>),
     /// Eccentricity vector of this state specification
+    /// :type _0: StateSpec
     EccentricityVector(Py<PyStateSpec>),
     /// Cross product between two vector expression
+    /// :type a: VectorExpr
+    /// :type b: VectorExpr
     CrossProduct {
         a: Py<PyVectorExpr>,
         b: Py<PyVectorExpr>,
     },
     /// Unit vector of this vector expression, returns zero vector if norm less than 1e-12
+    /// :type _0: VectorExpr
     Unit(Py<PyVectorExpr>),
+    /// :type a: VectorExpr
+    /// :type b: VectorExpr
     Add {
         a: Py<PyVectorExpr>,
         b: Py<PyVectorExpr>,
     },
     /// Negate a vector.
+    /// :type _0: VectorExpr
     Negate(Py<PyVectorExpr>),
     /// Vector projection of a onto b
+    /// :type a: VectorExpr
+    /// :type b: VectorExpr
     VecProjection {
         a: Py<PyVectorExpr>,
         b: Py<PyVectorExpr>,
@@ -523,11 +598,16 @@ pub enum PyVectorExpr {
     // the VNC frame of that same Sun Earth orbit, returning the X, Y, or Z component.
     // Projection should allow XY, XZ, YZ which determines the components to account for.
     /// Multiplies the DCM of thr frame with this vector, thereby rotating it into the provided orthogonal frame, optionally projecting onto the plan, optionally projecting onto the plane
+    /// :type v: VectorExpr
+    /// :type frame: OrthogonalFrame
+    /// :type plane: Plane | None
     Project {
         v: Py<PyVectorExpr>,
         frame: Py<PyOrthogonalFrame>,
         plane: Option<Plane>,
     },
+    /// :type v: VectorExpr
+    /// :type dcm: DcmExpr
     Rotate {
         v: Py<PyVectorExpr>,
         dcm: Py<PyDcmExpr>,
@@ -577,7 +657,7 @@ impl Clone for PyVectorExpr {
 }
 /// StateSpec allows defining a state from the target to the observer
 ///
-/// :type target_frame: FrameSpec
+/// :type target_id: int
 /// :type observer_frame: FrameSpec
 /// :type ab_corr: Aberration, optional
 /// :rtype: None
@@ -585,11 +665,11 @@ impl Clone for PyVectorExpr {
 #[pyclass(from_py_object)]
 #[pyo3(module = "anise.analysis", name = "StateSpec", get_all, set_all)]
 pub struct PyStateSpec {
-    /// :rtype: FrameSpec
+    /// :rtype: int
     pub target_id: NaifId,
     /// :rtype: FrameSpec
     pub observer_frame: PyFrameSpec,
-    /// :rtype: Aberration
+    /// :rtype: Aberration | None
     pub ab_corr: Option<Aberration>,
 }
 
@@ -649,7 +729,10 @@ impl PyStateSpec {
 #[pyclass(from_py_object)]
 #[pyo3(module = "anise.analysis", name = "FrameSpec", get_all, set_all)]
 pub enum PyFrameSpec {
+    /// :type _0: Frame
     Loaded(Frame),
+    /// :type name: str
+    /// :type defn: OrthogonalFrame
     Manual {
         name: String,
         defn: Py<PyOrthogonalFrame>,
@@ -683,14 +766,20 @@ impl Clone for PyFrameSpec {
 #[pyclass(from_py_object)]
 #[pyo3(module = "anise.analysis", name = "OrthogonalFrame", get_all, set_all)]
 pub enum PyOrthogonalFrame {
+    /// :type x: VectorExpr
+    /// :type y: VectorExpr
     XY {
         x: Py<PyVectorExpr>,
         y: Py<PyVectorExpr>,
     },
+    /// :type x: VectorExpr
+    /// :type z: VectorExpr
     XZ {
         x: Py<PyVectorExpr>,
         z: Py<PyVectorExpr>,
     },
+    /// :type y: VectorExpr
+    /// :type z: VectorExpr
     YZ {
         y: Py<PyVectorExpr>,
         z: Py<PyVectorExpr>,
@@ -721,26 +810,43 @@ impl Clone for PyOrthogonalFrame {
 #[pyclass(from_py_object)]
 #[pyo3(module = "anise.analysis", name = "DcmExpr", get_all, set_all)]
 pub enum PyDcmExpr {
+    /// :type from_id: int
+    /// :type to_id: int
     Identity {
         from_id: i32,
         to_id: i32,
     },
+    /// :type angle_rad: float
+    /// :type from_id: int
+    /// :type to_id: int
     R1 {
         angle_rad: f64,
         from_id: i32,
         to_id: i32,
     },
+    /// :type angle_rad: float
+    /// :type from_id: int
+    /// :type to_id: int
     R2 {
         angle_rad: f64,
         from_id: i32,
         to_id: i32,
     },
+    /// :type angle_rad: float
+    /// :type from_id: int
+    /// :type to_id: int
     R3 {
         angle_rad: f64,
         from_id: i32,
         to_id: i32,
     },
     /// Builds a DCM from TRIAD/Align-Clock vectors
+    /// :type primary_axis: VectorExpr
+    /// :type primary_vec: VectorExpr
+    /// :type secondary_axis: VectorExpr
+    /// :type secondary_vec: VectorExpr
+    /// :type from_id: int
+    /// :type to_id: int
     Triad {
         primary_axis: Py<PyVectorExpr>,
         primary_vec: Py<PyVectorExpr>,
@@ -749,6 +855,12 @@ pub enum PyDcmExpr {
         from_id: i32,
         to_id: i32,
     },
+    /// :type x: float
+    /// :type y: float
+    /// :type z: float
+    /// :type w: float
+    /// :type from_id: int
+    /// :type to_id: int
     Quaternion {
         x: f64,
         y: f64,
@@ -757,26 +869,41 @@ pub enum PyDcmExpr {
         from_id: i32,
         to_id: i32,
     },
+    /// :type state: StateSpec
+    /// :type from_id: int
+    /// :type to_id: int
     RIC {
         state: Py<PyStateSpec>,
         from_id: i32,
         to_id: i32,
     },
+    /// :type state: StateSpec
+    /// :type from_id: int
+    /// :type to_id: int
     VNC {
         state: Py<PyStateSpec>,
         from_id: i32,
         to_id: i32,
     },
+    /// :type state: StateSpec
+    /// :type from_id: int
+    /// :type to_id: int
     TNW {
         state: Py<PyStateSpec>,
         from_id: i32,
         to_id: i32,
     },
+    /// :type state: StateSpec
+    /// :type from_id: int
+    /// :type to_id: int
     RCN {
         state: Py<PyStateSpec>,
         from_id: i32,
         to_id: i32,
     },
+    /// :type state: StateSpec
+    /// :type from_id: int
+    /// :type to_id: int
     SEZ {
         state: Py<PyStateSpec>,
         from_id: i32,
@@ -905,11 +1032,10 @@ impl Clone for PyDcmExpr {
 
 #[pymethods]
 impl PyDcmExpr {
-    /// Compute this ScalarExpr for the provided Orbit
+    /// Compute this DcmExpr at the provided Epoch
     ///
     /// :type epoch: Epoch
     /// :type almanac: Almanac
-    /// :type ab_corr: Aberration, optional
     /// :rtype: DCM
     #[pyo3(signature=(epoch, almanac))]
     fn evaluate(&self, epoch: Epoch, almanac: &Almanac) -> Result<DCM, PyErr> {

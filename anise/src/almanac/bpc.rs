@@ -200,12 +200,16 @@ impl Almanac {
     /// Returns the applicable domain of the request id, i.e. start and end epoch that the provided id has loaded data.
     ///
     /// :type id: int
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[Epoch, Epoch]
     pub fn bpc_domain(&self, id: NaifId) -> Result<(Epoch, Epoch), OrientationError> {
         let (start, end, _) = self.bpc_domain_and_gap(id)?;
         Ok((start, end))
     }
 
+    /// Returns the applicable domain of the request id and whether there is a gap in coverage.
+    ///
+    /// :type id: int
+    /// :rtype: tuple[Epoch, Epoch, bool]
     pub(crate) fn bpc_domain_and_gap(
         &self,
         id: NaifId,
@@ -243,7 +247,7 @@ impl Almanac {
     /// # Warning
     /// This function performs a memory allocation.
     ///
-    /// :rtype: typing.Dict
+    /// :rtype: dict[int, tuple[Epoch, Epoch]]
     pub fn bpc_domains(&self) -> Result<HashMap<NaifId, (Epoch, Epoch)>, OrientationError> {
         ensure!(self.num_loaded_bpc() > 0, NoOrientationsLoadedSnafu);
 

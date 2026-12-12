@@ -132,7 +132,7 @@ impl Almanac {
     /// :type spacecraft: bool, optional
     /// :type eulerparams: bool, optional
     /// :type locations: bool, optional
-    /// :rtype: list
+    /// :rtype: list[str]
     #[pyo3(name = "list_kernels", signature=(
         spk=None,
         bpc=None,
@@ -713,7 +713,7 @@ impl Almanac {
     ///
     /// Refer to [transform] for details.
     ///
-    /// :type target_frame: int
+    /// :type target_id: int
     /// :type observer: Frame
     /// :type time_series: TimeSeries
     /// :type ab_corr: Aberration, optional
@@ -1027,6 +1027,7 @@ impl Almanac {
     ///
     /// :type location: LocationDhallSetEntry
     /// :type replace: bool, optional
+    /// :rtype: None
     #[pyo3(name = "insert_location", signature=(location, replace=None))]
     pub fn py_insert_location(
         &mut self,

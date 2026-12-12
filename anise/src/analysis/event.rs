@@ -34,9 +34,14 @@ use pyo3::types::PyType;
 #[cfg_attr(feature = "python", pyo3(module = "anise.analysis"))]
 #[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Condition {
+    /// :type _0: float
     Equals(f64),
+    /// :type _0: float
+    /// :type _1: float
     Between(f64, f64),
+    /// :type _0: float
     LessThan(f64),
+    /// :type _0: float
     GreaterThan(f64),
     Minimum(),
     Maximum(),
@@ -326,6 +331,7 @@ impl Event {
     ///
     /// :type location_id: int
     /// :type obstructing_body: Frame, optional
+    /// :type ab_corr: Aberration, optional
     /// :rtype: Event
     #[classmethod]
     #[pyo3(name = "visible_from_location_id", signature=(location_id, obstructing_body=None,ab_corr=None))]
@@ -375,7 +381,7 @@ impl Event {
     fn epoch_precision(&self) -> Duration {
         self.epoch_precision
     }
-    /// :rtype: Aberration
+    /// :rtype: Aberration | None
     #[getter]
     fn ab_corr(&self) -> Option<Aberration> {
         self.ab_corr
@@ -501,10 +507,10 @@ pub struct EventDetails {
     /// :rtype: float
     pub value: f64,
     /// Numertical evaluation of the event condition one epoch step before the found event (used to compute the rising/falling edge).
-    /// :rtype: float
+    /// :rtype: float | None
     pub prev_value: Option<f64>,
     /// Numertical evaluation of the event condition one epoch step after the found event (used to compute the rising/falling edge).
-    /// :rtype: float
+    /// :rtype: float | None
     pub next_value: Option<f64>,
     /// Precision of the epoch for this value
     /// :rtype: Duration
@@ -719,7 +725,7 @@ pub struct VisibilityArc {
     /// :rtype: Location
     pub location: Location,
     /// Azimuth, Elevation, Range, Range-rate
-    /// :rtype: list
+    /// :rtype: list[AzElRange]
     pub aer_data: Vec<AzElRange>,
     /// :rtype: Duration
     pub sample_rate: Duration,
