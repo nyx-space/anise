@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use pyo3::prelude::*;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "python", pyclass(from_py_object))]
+#[cfg_attr(feature = "python", pyclass(from_py_object, eq))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 #[cfg_attr(feature = "metaload", derive(serde_dhall::StaticType))]
 /// Orbit-relative frames from the [SANA registry](https://sanaregistry.org/r/orbit_relative_reference_frames/).
