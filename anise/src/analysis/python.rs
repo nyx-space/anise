@@ -155,29 +155,17 @@ pub enum PyScalarExpr {
     Constant(f64),
     /// Mean radius of the provided body, must be loaded in the almanac
     /// :type celestial_object: int
-    MeanEquatorialRadius {
-        celestial_object: i32,
-    },
+    MeanEquatorialRadius { celestial_object: i32 },
     /// :type celestial_object: int
-    SemiMajorEquatorialRadius {
-        celestial_object: i32,
-    },
+    SemiMajorEquatorialRadius { celestial_object: i32 },
     /// :type celestial_object: int
-    SemiMinorEquatorialRadius {
-        celestial_object: i32,
-    },
+    SemiMinorEquatorialRadius { celestial_object: i32 },
     /// :type celestial_object: int
-    PolarRadius {
-        celestial_object: i32,
-    },
+    PolarRadius { celestial_object: i32 },
     /// :type celestial_object: int
-    Flattening {
-        celestial_object: i32,
-    },
+    Flattening { celestial_object: i32 },
     /// :type celestial_object: int
-    GravParam {
-        celestial_object: i32,
-    },
+    GravParam { celestial_object: i32 },
     /// :type _0: ScalarExpr
     Abs(Py<PyScalarExpr>),
     /// :type a: ScalarExpr
@@ -200,16 +188,10 @@ pub enum PyScalarExpr {
     Sqrt(Py<PyScalarExpr>),
     /// :type scalar: ScalarExpr
     /// :type n: int
-    Powi {
-        scalar: Py<PyScalarExpr>,
-        n: i32,
-    },
+    Powi { scalar: Py<PyScalarExpr>, n: i32 },
     /// :type scalar: ScalarExpr
     /// :type n: float
-    Powf {
-        scalar: Py<PyScalarExpr>,
-        n: f64,
-    },
+    Powf { scalar: Py<PyScalarExpr>, n: f64 },
     /// :type _0: ScalarExpr
     Cos(Py<PyScalarExpr>),
     /// :type _0: ScalarExpr
@@ -263,9 +245,7 @@ pub enum PyScalarExpr {
     Element(OrbitalElement),
     /// Computes the eclipsing percentage due to the eclipsing frame. Aberration correction is that of the state spec.
     /// :type eclipsing_frame: Frame
-    SolarEclipsePercentage {
-        eclipsing_frame: Frame,
-    },
+    SolarEclipsePercentage { eclipsing_frame: Frame },
     /// Computes the occultation percentage of the back_frame due to the front_frame. Aberration correction is that of the state spec.
     /// :type back_frame: Frame
     /// :type front_frame: Frame
@@ -279,9 +259,7 @@ pub enum PyScalarExpr {
     LocalSolarTime(),
     /// Compute the apparent (local) solar time in the observer frame, in hours
     /// :type obs_frame: Frame
-    ApparentSolarTime {
-        obs_frame: Frame,
-    },
+    ApparentSolarTime { obs_frame: Frame },
     /// Computes the local time of the ascending node, in hours
     LocalTimeAscNode(),
     /// Computes the local time of the descending node, in hours
@@ -290,9 +268,7 @@ pub enum PyScalarExpr {
     /// If the frame of the state spec is in an Earth frame, then this computes the Sun Probe Earth angle.
     /// Refer to the sun_angle_deg function for detailed documentation.
     /// :type observer_id: int
-    SunAngle {
-        observer_id: NaifId,
-    },
+    SunAngle { observer_id: NaifId },
     /// :type location_id: int
     /// :type obstructing_body: Frame | None
     AzimuthFromLocation {
@@ -549,11 +525,7 @@ pub enum PyVectorExpr {
     /// :type x: float
     /// :type y: float
     /// :type z: float
-    Fixed {
-        x: f64,
-        y: f64,
-        z: f64,
-    },
+    Fixed { x: f64, y: f64, z: f64 },
     /// Radius/position vector of this state specification
     /// :type _0: StateSpec
     Radius(Py<PyStateSpec>),
@@ -812,10 +784,7 @@ impl Clone for PyOrthogonalFrame {
 pub enum PyDcmExpr {
     /// :type from_id: int
     /// :type to_id: int
-    Identity {
-        from_id: i32,
-        to_id: i32,
-    },
+    Identity { from_id: i32, to_id: i32 },
     /// :type angle_rad: float
     /// :type from_id: int
     /// :type to_id: int
