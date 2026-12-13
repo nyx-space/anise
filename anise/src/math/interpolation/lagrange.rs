@@ -17,7 +17,7 @@ use super::{InterpolationError, MAX_SAMPLES};
 /// state records in a single Neville pass, sharing abscissa differences across all components.
 /// When `COMPUTE_DERIV` is true, the velocity components (`vx, vy, vz`) are interpolated alongside
 /// position (`x, y, z`) using the same abscissas (matching NAIF SPK Types 8 and 9).
-pub(crate) fn lagrange_eval_state<const COMPUTE_DERIV: bool>(
+pub fn lagrange_eval_state<const COMPUTE_DERIV: bool>(
     xs: &[f64],
     states: &[f64],
     x_eval: f64,

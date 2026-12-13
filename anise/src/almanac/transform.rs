@@ -182,7 +182,7 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        let state = self.state_of(target_id, observer, epoch, ab_corr)?;
+        let state = self.position_of(target_id, observer, epoch, ab_corr)?;
         if state.rmag_km() > 0.0 {
             Ok(state.radius_km / state.rmag_km())
         } else {

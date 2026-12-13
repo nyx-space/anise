@@ -340,6 +340,31 @@ class Almanac:
         A value in between means that the back object is partially hidden from the observser (i.e. _penumbra_ if the back object is the Sun).
         Refer to the [MathSpec](https://nyxspace.com/nyxspace/MathSpec/celestial/eclipse/) for modeling details."""
 
+    def position_of(
+        self,
+        target_id: int,
+        observer_frame: astro.Frame,
+        epoch: time.Epoch,
+        ab_corr: typing.Optional[Aberration] = None,
+    ) -> astro.Orbit:
+        """Returns the Cartesian state with ZERO velocity of the target id as seen from the provided observer frame (essentially `spkpos`).
+
+        # Note
+        The units will be those of the underlying ephemeris data (typically km and km/s)"""
+
+    def position_of_many(
+        self,
+        target_id: int,
+        observer: astro.Frame,
+        time_series: time.TimeSeries,
+        ab_corr: typing.Optional[Aberration] = None,
+        suppress_error: typing.Optional[bool] = None,
+    ) -> typing.List[astro.Orbit]:
+        """Returns a chronologically sorted list of the Cartesian states with ZERO velocity that have the position of `target_id` as seen from the `observer` for each epoch of the time series, computed in parallel under the hood.
+        Note: if any transformation fails, the error will be printed to the stderr.
+
+        Refer to [position_of] for details."""
+
     def position_to_parent(
         self, source_ephem_id: int, epoch: time.Epoch
     ) -> astro.Orbit:
@@ -510,7 +535,7 @@ class Almanac:
         ab_corr: typing.Optional[Aberration] = None,
         suppress_error: typing.Optional[bool] = None,
     ) -> typing.List[astro.Orbit]:
-        """Returns a chronologically sorted list of the Cartesian states that transform the `from_frame` to the `to_frame` for each epoch of the time series, computed in parallel under the hood.
+        """Returns a chronologically sorted list of the Cartesian states that have the position of `target_id` as seen from the `observer` for each epoch of the time series, computed in parallel under the hood.
         Note: if any transformation fails, the error will be printed to the stderr.
 
         Refer to [transform] for details."""

@@ -708,7 +708,7 @@ impl Almanac {
         self.state_of(target_id, observer_frame, epoch, ab_corr)
     }
 
-    /// Returns a chronologically sorted list of the Cartesian states that transform the `from_frame` to the `to_frame` for each epoch of the time series, computed in parallel under the hood.
+    /// Returns a chronologically sorted list of the Cartesian states that have the position of `target_id` as seen from the `observer` for each epoch of the time series, computed in parallel under the hood.
     /// Note: if any transformation fails, the error will be printed to the stderr.
     ///
     /// Refer to [transform] for details.
@@ -785,6 +785,82 @@ impl Almanac {
         self.spk_ezr(target, epoch, frame, observer, ab_corr)
     }
 
+    /// Returns the Cartesian state with ZERO velocity of the target id as seen from the provided observer frame (essentially `spkpos`).
+    ///
+    /// # Note
+    /// The units will be those of the underlying ephemeris data (typically km and km/s)
+    ///
+    /// :type target_id: int
+    /// :type observer_frame: Frame
+    /// :type epoch: Epoch
+    /// :type ab_corr: Aberration, optional
+    /// :rtype: Orbit
+    #[pyo3(name = "position_of", signature=(
+        target_id,
+        observer_frame,
+        epoch,
+        ab_corr=None,
+    ))]
+    fn py_position_of(
+        &self,
+        target_id: NaifId,
+        observer_frame: Frame,
+        epoch: Epoch,
+        ab_corr: Option<Aberration>,
+    ) -> AlmanacResult<CartesianState> {
+        self.position_of(target_id, observer_frame, epoch, ab_corr)
+    }
+
+    /// Returns a chronologically sorted list of the Cartesian states with ZERO velocity that have the position of `target_id` as seen from the `observer` for each epoch of the time series, computed in parallel under the hood.
+    /// Note: if any transformation fails, the error will be printed to the stderr.
+    ///
+    /// Refer to [position_of] for details.
+    ///
+    /// :type target_id: int
+    /// :type observer: Frame
+    /// :type time_series: TimeSeries
+    /// :type ab_corr: Aberration, optional
+    /// :type suppress_error: bool, optional
+    /// :rtype: typing.List[Orbit]
+    #[pyo3(name = "position_of_many", signature=(
+        target_id,
+        observer,
+        time_series,
+        ab_corr=None,
+        suppress_error=None,
+    ))]
+    #[allow(deprecated)]
+    fn py_position_of_many(
+        &self,
+        py: Python,
+        target_id: NaifId,
+        observer: Frame,
+        time_series: TimeSeries,
+        ab_corr: Option<Aberration>,
+        suppress_error: Option<bool>,
+    ) -> Vec<CartesianState> {
+        let suppress_error = suppress_error.unwrap_or_default();
+
+        py.detach(|| {
+            let mut states = time_series
+                .par_bridge()
+                .filter_map(|epoch| {
+                    self.position_of(target_id, observer, epoch, ab_corr)
+                        .map_or_else(
+                            |e| {
+                                if !suppress_error {
+                                    eprintln!("{e}");
+                                }
+                                None
+                            },
+                            Some,
+                        )
+                })
+                .collect::<Vec<CartesianState>>();
+            states.sort_by_key(|state| state.epoch);
+            states
+        })
+    }
     /// Returns the 6x6 DCM needed to rotation the `from_frame` to the `to_frame`.
     ///
     /// # Warning
