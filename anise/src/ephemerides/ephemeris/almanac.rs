@@ -9,6 +9,7 @@
  */
 
 use super::Ephemeris;
+use crate::NaifId;
 use crate::astro::Aberration;
 use crate::prelude::{Almanac, Frame, Orbit};
 use hifitime::TimeSeries;
@@ -19,7 +20,7 @@ impl Almanac {
     /// Builds the ephemeris of the target seen from the observer with the provided aberration throughout the time series.
     pub fn build_ephemeris(
         &self,
-        target_frame: Frame,
+        target_id: NaifId,
         observer_frame: Frame,
         time_series: TimeSeries,
         ab_corr: Option<Aberration>,
@@ -28,7 +29,7 @@ impl Almanac {
         let states = time_series
             .par_bridge()
             .filter_map(|epoch| {
-                self.transform(target_frame, observer_frame, epoch, ab_corr)
+                self.state_of(target_id, observer_frame, epoch, ab_corr)
                     .map_or_else(
                         |e| {
                             warn!("{e}");

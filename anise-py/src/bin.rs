@@ -16,6 +16,9 @@ use std::env::consts::OS;
 use std::fs;
 use std::process::Command;
 
+/// Launches the ANISE GUI.
+///
+/// :rtype: None
 #[allow(clippy::zombie_processes)]
 #[pyfunction]
 pub(crate) fn exec_gui() -> Result<(), MetaAlmanacError> {

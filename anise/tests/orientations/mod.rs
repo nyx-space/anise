@@ -1,10 +1,11 @@
+use anise::constants::celestial_objects::EARTH;
 use anise::constants::frames::{
     EARTH_ICRS, EARTH_ITRF93, EME2000, GCRF, IAU_JUPITER_FRAME, IAU_MOON_FRAME,
     JUPITER_BARYCENTER_ICRS, MOON_ICRS, MOON_ME_DE440_ME421_FRAME, MOON_PA_DE421_FRAME,
     MOON_PA_DE440_FRAME,
 };
 use anise::constants::orientations::{
-    ECLIPJ2000, IAU_JUPITER, IAU_MOON, ICRS, ITRF93, MOON_PA_DE440,
+    ECLIPJ2000, IAU_JUPITER, IAU_MOON, ICRS, ITRF93, MOON_ME_DE440_ME421, MOON_PA_DE440,
 };
 use anise::constants::usual_planetary_constants::MEAN_EARTH_ANGULAR_VELOCITY_DEG_S;
 use anise::math::rotation::{DCM, EulerParameter};
@@ -350,6 +351,63 @@ fn regression_test_issue_112_test_iau_jupiter() {
     );
 }
 
+/// Pluto and Charon have no nutation and precession terms, so `pck00011.tpc`
+/// defines nothing for the Pluto system barycenter that their orientation
+/// refers to.
+#[test]
+fn regression_test_issue_868_iau_pluto_charon() {
+    let planetary_data = convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc").unwrap();
+    let almanac = Almanac::default().with_planetary_data(planetary_data);
+
+    let epoch = Epoch::from_tdb_seconds(946_728_000.0);
+
+    // SPICE pxform("J2000", "IAU_PLUTO" or "IAU_CHARON", 946728000.0) with pck00011.tpc
+    for (body, spice_rot_mat) in [
+        (
+            999,
+            Matrix3::new(
+                0.4657886402988097,
+                0.5379708486044363,
+                0.7025868690919356,
+                0.5686830889796822,
+                0.42632552242353594,
+                -0.7034529786978131,
+                -0.6779679099169169,
+                0.7272096774535675,
+                -0.10735733855105338,
+            ),
+        ),
+        (
+            901,
+            Matrix3::new(
+                -0.4657886402989975,
+                -0.5379708486045772,
+                -0.7025868690917032,
+                -0.5686830889795284,
+                -0.42632552242335825,
+                0.7034529786980451,
+                -0.6779679099169169,
+                0.7272096774535675,
+                -0.10735733855105338,
+            ),
+        ),
+    ] {
+        let dcm = almanac
+            .rotate(Frame::new(body, ICRS), Frame::new(body, body), epoch)
+            .unwrap();
+
+        assert_eq!(dcm.from, ICRS);
+        assert_eq!(dcm.to, body);
+        assert!(
+            (dcm.rot_mat - spice_rot_mat).norm() < 1e-9,
+            "{body}: got {}want {}err = {:.3e}",
+            dcm.rot_mat,
+            spice_rot_mat,
+            (dcm.rot_mat - spice_rot_mat).norm(),
+        );
+    }
+}
+
 #[test]
 fn regression_test_issue_357_test_moon_me_j2k() {
     use core::str::FromStr;
@@ -436,7 +494,7 @@ fn regression_test_issue_357_test_moon_me_j2k() {
 
     // Check the path first
     let moon_pa_path = almanac
-        .orientation_path_to_root(MOON_PA_DE440_FRAME, epoch)
+        .orientation_path_to_root(MOON_PA_DE440, epoch)
         .unwrap();
 
     assert_eq!(moon_pa_path.0, 1, "Moon PA is defined wrt J2000");
@@ -447,7 +505,7 @@ fn regression_test_issue_357_test_moon_me_j2k() {
     );
 
     let moon_me_path = almanac
-        .orientation_path_to_root(MOON_ME_DE440_ME421_FRAME, epoch)
+        .orientation_path_to_root(MOON_ME_DE440_ME421, epoch)
         .unwrap();
     assert_eq!(
         moon_me_path.0, 2,
@@ -554,11 +612,11 @@ fn regression_test_issue_431_test() {
     let epoch = Epoch::from_str("2022-06-29 00:00:00 TDB").unwrap();
 
     let expected = almanac
-        .translate(EARTH_ICRS, MOON_PA_DE421_FRAME, epoch, None)
+        .state_of(EARTH, MOON_PA_DE421_FRAME, epoch, None)
         .unwrap();
 
     let computed = almanac
-        .translate_state_to(
+        .transform_state_to(
             Vector3::zeros(),
             Vector3::zeros(),
             EARTH_ICRS,

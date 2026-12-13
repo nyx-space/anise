@@ -9,11 +9,8 @@ class DCM:
 
     from_id: int
     rot_mat: numpy.ndarray
-    rot_mat_dt: numpy.ndarray
+    rot_mat_dt: numpy.ndarray | None
     to_id: int
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(
         cls,
@@ -25,14 +22,15 @@ class DCM:
         """Defines a direction cosine matrix from one frame ID to another frame ID, optionally with its time derivative.
         It provides a number of run-time checks that prevent invalid rotations."""
 
-    def angular_velocity_deg_s(self) -> numpy.ndarray:
+    def angular_velocity_deg_s(self) -> numpy.ndarray | None:
         """Returns the angular velocity vector in deg/s if a rotation rate is defined."""
 
-    def angular_velocity_rad_s(self) -> numpy.ndarray:
+    def angular_velocity_rad_s(self) -> numpy.ndarray | None:
         """Returns the angular velocity vector in rad/s of this DCM is it has a defined rotation rate."""
 
-    @staticmethod
+    @classmethod
     def from_align_and_clock(
+        cls,
         primary_body_axis: numpy.ndarray,
         primary_inertial_vec: numpy.ndarray,
         secondary_body_axis: numpy.ndarray,
@@ -56,24 +54,24 @@ class DCM:
         * `from` - The ID of the source frame.
         * `to` - The ID of the destination frame."""
 
-    @staticmethod
-    def from_identity(from_id: int, to_id: int) -> DCM:
+    @classmethod
+    def from_identity(cls, from_id: int, to_id: int) -> DCM:
         """Builds an identity rotation."""
 
-    @staticmethod
-    def from_r1(angle_rad: float, from_id: int, to_id: int) -> DCM:
+    @classmethod
+    def from_r1(cls, angle_rad: float, from_id: int, to_id: int) -> DCM:
         """Returns a rotation matrix for a rotation about the X axis.
 
         Source: `euler1` function from Baslisk"""
 
-    @staticmethod
-    def from_r2(angle_rad: float, from_id: int, to_id: int) -> DCM:
+    @classmethod
+    def from_r2(cls, angle_rad: float, from_id: int, to_id: int) -> DCM:
         """Returns a rotation matrix for a rotation about the Y axis.
 
         Source: `euler2` function from Basilisk"""
 
-    @staticmethod
-    def from_r3(angle_rad: float, from_id: int, to_id: int) -> DCM:
+    @classmethod
+    def from_r3(cls, angle_rad: float, from_id: int, to_id: int) -> DCM:
         """Returns a rotation matrix for a rotation about the Z axis.
 
         Source: `euler3` function from Basilisk"""
@@ -92,38 +90,38 @@ class DCM:
         -- The determinant of the matrix formed by unitizing the columns of the input matrix is 1, within a specified tolerance. This criterion ensures that the columns of the matrix are nearly orthogonal, and that they form a right-handed basis (det_tol).
         [Source: SPICE's rotation.req](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/req/rotation.html#Validating%20a%20rotation%20matrix)"""
 
-    def skew_symmetric(self) -> numpy.ndarray:
+    def skew_symmetric(self) -> numpy.ndarray | None:
         """Returns the skew symmetric matrix if this DCM defines a rotation rate."""
 
     def to_quaternion(self) -> Quaternion: ...
     def transpose(self) -> DCM:
         """Returns the transpose of this DCM"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __mul__(self, value: typing.Any):
+    def __mul__(self, value: DCM, /) -> DCM:
         """Return self*value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
 
-    def __rmul__(self, value: typing.Any):
+    def __rmul__(self, value: DCM, /) -> DCM:
         """Return value*self."""
 
     def __str__(self) -> str:
@@ -186,9 +184,6 @@ Importantly, ANISE prevents the composition of two Euler Parameters if the frame
     y: float
     z: float
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
         cls, w: float, x: float, y: float, z: float, from_id: int, to_id: int
     ) -> Quaternion:
@@ -240,16 +235,16 @@ are present with Euler angles.
 # Usage
 Importantly, ANISE prevents the composition of two Euler Parameters if the frames do not match."""
 
-    @staticmethod
-    def about_x(angle_rad: float, from_id: int, to_id: int) -> Quaternion:
+    @classmethod
+    def about_x(cls, angle_rad: float, from_id: int, to_id: int) -> Quaternion:
         """Creates an Euler Parameter representing the short way rotation about the X (R1) axis"""
 
-    @staticmethod
-    def about_y(angle_rad: float, from_id: int, to_id: int) -> Quaternion:
+    @classmethod
+    def about_y(cls, angle_rad: float, from_id: int, to_id: int) -> Quaternion:
         """Creates an Euler Parameter representing the short way rotation about the Y (R2) axis"""
 
-    @staticmethod
-    def about_z(angle_rad: float, from_id: int, to_id: int) -> Quaternion:
+    @classmethod
+    def about_z(cls, angle_rad: float, from_id: int, to_id: int) -> Quaternion:
         """Creates an Euler Parameter representing the short way rotation about the Z (R3) axis"""
 
     def as_vector(self) -> numpy.ndarray:
@@ -287,34 +282,34 @@ Importantly, ANISE prevents the composition of two Euler Parameters if the frame
     def to_dcm(self) -> DCM:
         """Convert this quaterion to a DCM"""
 
-    def uvec_angle_rad(self) -> tuple:
+    def uvec_angle_rad(self) -> tuple[numpy.ndarray, float]:
         """Returns the principal line of rotation (a unit vector) and the angle of rotation in radians"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __mul__(self, value: typing.Any):
+    def __mul__(self, value: Quaternion, /) -> Quaternion:
         """Return self*value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
 
-    def __rmul__(self, value: typing.Any):
+    def __rmul__(self, value: Quaternion, /) -> Quaternion:
         """Return value*self."""
 
     def __str__(self) -> str:

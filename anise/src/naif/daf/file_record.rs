@@ -134,7 +134,7 @@ impl FileRecord {
     }
 
     /// The byte order recorded in this file, independent of the current host.
-    pub fn byte_order(&self) -> Result<Endian, FileRecordError> {
+    pub(super) fn byte_order(&self) -> Result<Endian, FileRecordError> {
         let str_endianness = core::str::from_utf8(&self.endian_str).context(ParsingSnafu)?;
 
         let file_endian = if str_endianness == "LTL-IEEE" {
@@ -157,7 +157,7 @@ impl FileRecord {
 
     /// Returns whether this record was just null bytes
     pub fn is_empty(&self) -> bool {
-        self == &Self::default()
+        self.as_bytes().iter().all(|&b| b == 0)
     }
 
     #[cfg(not(target_arch = "wasm32"))]

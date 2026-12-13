@@ -8,6 +8,7 @@
  * Documentation: https://nyxspace.com/
  */
 
+use anise::constants::ARCSEC_TO_RAD;
 use anise::constants::SPEED_OF_LIGHT_KM_S;
 use anise::constants::celestial_objects::*;
 use anise::constants::orientations::*;
@@ -282,6 +283,9 @@ impl UsualConstants {
     #[classattr]
     /// Speed of light in kilometers per second (km/s)
     const SPEED_OF_LIGHT_KM_S: f64 = SPEED_OF_LIGHT_KM_S;
+    #[classattr]
+    /// Arcseconds to radians conversion factor (SOFA DAS2R).
+    const ARCSEC_TO_RAD: f64 = ARCSEC_TO_RAD;
 }
 
 #[pymodule]

@@ -41,7 +41,7 @@ pub use datatype::DataSetType;
 pub use error::DataSetError;
 
 /// The kind of data that can be encoded in a dataset
-pub trait DataSetT: Clone + Default + Encode + for<'a> Decode<'a> {
+pub trait DataSetT: Clone + Default + Encode + for<'a> Decode<'a, Error = der::Error> {
     const NAME: &'static str;
 }
 
@@ -467,6 +467,8 @@ impl<T: DataSetT> Encode for DataSet<T> {
 }
 
 impl<'a, T: DataSetT> Decode<'a> for DataSet<T> {
+    type Error = der::Error;
+
     fn decode<D: Reader<'a>>(decoder: &mut D) -> der::Result<Self> {
         // The fields are decoded in the same order they were encoded.
         let metadata = decoder.decode()?;
@@ -496,8 +498,10 @@ impl<'a, T: DataSetT> Decode<'a> for DataSet<T> {
             let next_len = *bytes_meta.get(meta_idx + 1).ok_or_else(|| {
                 der::Error::new(
                     der::ErrorKind::Incomplete {
-                        expected_len: der::Length::new((meta_idx + 2) as u16),
-                        actual_len: der::Length::new(bytes_meta.len() as u16),
+                        expected_len: der::Length::try_from(meta_idx + 2)
+                            .unwrap_or(der::Length::MAX),
+                        actual_len: der::Length::try_from(bytes_meta.len())
+                            .unwrap_or(der::Length::MAX),
                     },
                     der::Length::ZERO,
                 )
@@ -610,22 +614,27 @@ mod dataset_ut {
         repr.push(SpacecraftData::default(), Some(-20), Some("spacecraft"))
             .unwrap();
 
-        let (mut bytes_meta, bytes) = repr.build_data_seq().unwrap();
-        bytes_meta[1] = bytes.as_bytes().len() as u32 + 1;
+        let (_, bytes) = repr.build_data_seq().unwrap();
+        let len = bytes.as_bytes().len() as u32;
 
-        let mut buf = vec![];
-        repr.metadata.encode_to_vec(&mut buf).unwrap();
-        repr.lut.encode_to_vec(&mut buf).unwrap();
-        repr.data_checksum.encode_to_vec(&mut buf).unwrap();
-        bytes_meta.encode_to_vec(&mut buf).unwrap();
-        bytes.encode_to_vec(&mut buf).unwrap();
+        // One item, with its length either missing or one byte too large.
+        for (meta, expected, actual) in [(vec![1], 2, 1), (vec![1, len + 1], len + 1, len)] {
+            let mut buf = vec![];
+            repr.metadata.encode_to_vec(&mut buf).unwrap();
+            repr.lut.encode_to_vec(&mut buf).unwrap();
+            repr.data_checksum.encode_to_vec(&mut buf).unwrap();
+            meta.encode_to_vec(&mut buf).unwrap();
+            bytes.encode_to_vec(&mut buf).unwrap();
 
-        let decoded = DataSet::<SpacecraftData>::from_der(&buf);
-
-        assert!(
-            decoded.is_err(),
-            "malformed embedded data lengths must be rejected without panicking"
-        );
+            let err = SpacecraftDataSet::from_der(&buf).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                der::ErrorKind::Incomplete {
+                    expected_len: der::Length::new(expected),
+                    actual_len: der::Length::new(actual),
+                }
+            );
+        }
     }
 
     #[test]

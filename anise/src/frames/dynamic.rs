@@ -134,10 +134,15 @@ pub enum DynamicFrame {
     /// Earth Mean Equator, Mean Equinox of Date.
     ///
     /// Also known as Earth Mean of Date or MEME.
+    ///
+    /// :type precession: EarthPrecessionModel
     EarthMeanOfDate { precession: EarthPrecessionModel },
     /// Earth True Equator, True Equinox of Date.
     ///
     /// Also known as Earth True of Date or TETE.
+    ///
+    /// :type precession: EarthPrecessionModel
+    /// :type nutation: EarthNutationModel
     EarthTrueOfDate {
         precession: EarthPrecessionModel,
         nutation: EarthNutationModel,
@@ -150,6 +155,9 @@ pub enum DynamicFrame {
     ///
     /// The sign convention follows the sidereal-time identity used by SOFARS: apparent sidereal time
     /// is mean sidereal time plus the equation of the equinoxes.
+    ///
+    /// :type precession: EarthPrecessionModel
+    /// :type nutation: EarthNutationModel
     EarthTrueEquatorMeanEquinox {
         precession: EarthPrecessionModel,
         nutation: EarthNutationModel,
@@ -159,11 +167,15 @@ pub enum DynamicFrame {
     /// The Z axis is the mean source pole. Periodic trigonometric terms in the
     /// source pole right ascension and declination are ignored. The source prime
     /// meridian angle is ignored.
+    ///
+    /// :type source_id: int
     BodyMeanOfDate { source_id: i32 },
     /// Generic body True of Date frame.
     ///
     /// The Z axis is the full source pole, including periodic trigonometric
     /// terms. The source prime meridian angle is ignored.
+    ///
+    /// :type source_id: int
     BodyTrueOfDate { source_id: i32 },
 }
 
@@ -180,12 +192,19 @@ impl DynamicFrame {
 #[cfg(feature = "python")]
 #[cfg_attr(feature = "python", pymethods)]
 impl DynamicFrame {
+    /// Decodes a packed dynamic frame orientation ID into a DynamicFrame.
+    ///
+    /// :type frame_id: int
+    /// :rtype: DynamicFrame
     #[allow(clippy::too_many_arguments)]
     #[classmethod]
     pub fn from_frame_id(_cls: &Bound<'_, PyType>, frame_id: i32) -> PyResult<Self> {
         Self::try_from(frame_id as u32).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Encodes this DynamicFrame into its packed orientation ID.
+    ///
+    /// :rtype: int
     #[allow(clippy::wrong_self_convention)]
     fn to_frame_id(&self) -> i32 {
         Into::<i32>::into(*self)

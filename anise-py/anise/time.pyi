@@ -15,21 +15,18 @@ class Duration:
     As such, the largest negative duration that can be represented sets the centuries to i16::MAX and its nanoseconds to NANOSECONDS_PER_CENTURY.
     2. Negative and positive durations are distinct: -15 minutes != 15 minutes. Use the signum function to check the sign, and abs() to get the absolute value."""
 
-    @staticmethod
-    def EPSILON() -> typing.Any: ...
-    @staticmethod
-    def MAX() -> typing.Any: ...
-    @staticmethod
-    def MIN() -> typing.Any: ...
-    @staticmethod
-    def MIN_NEGATIVE() -> typing.Any: ...
-    @staticmethod
-    def MIN_POSITIVE() -> typing.Any: ...
-    @staticmethod
-    def ZERO() -> typing.Any: ...
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
+    @classmethod
+    def EPSILON(cls) -> Duration: ...
+    @classmethod
+    def MAX(cls) -> Duration: ...
+    @classmethod
+    def MIN(cls) -> Duration: ...
+    @classmethod
+    def MIN_NEGATIVE(cls) -> Duration: ...
+    @classmethod
+    def MIN_POSITIVE(cls) -> Duration: ...
+    @classmethod
+    def ZERO(cls) -> Duration: ...
     def __new__(cls, string_repr: str) -> Duration:
         """Defines generally usable durations for nanosecond precision valid for 32,768 centuries in either direction, and only on 80 bits / 10 octets.
 
@@ -103,8 +100,9 @@ class Duration:
         assert_eq!(two_hours_three_min.floor(1.hours() + 5.minutes()), 1.hours() + 5.minutes());
         ```"""
 
-    @staticmethod
+    @classmethod
     def from_all_parts(
+        cls,
         sign: int,
         days: int,
         hours: int,
@@ -116,40 +114,40 @@ class Duration:
     ) -> Duration:
         """Creates a new duration from its parts"""
 
-    @staticmethod
-    def from_days(value: float) -> Duration:
+    @classmethod
+    def from_days(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of days"""
 
-    @staticmethod
-    def from_hours(value: float) -> Duration:
+    @classmethod
+    def from_hours(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of hours"""
 
-    @staticmethod
-    def from_microseconds(value: float) -> Duration:
+    @classmethod
+    def from_microseconds(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of microseconds"""
 
-    @staticmethod
-    def from_milliseconds(value: float) -> Duration:
+    @classmethod
+    def from_milliseconds(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of milliseconds"""
 
-    @staticmethod
-    def from_minutes(value: float) -> Duration:
+    @classmethod
+    def from_minutes(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of minutes"""
 
-    @staticmethod
-    def from_nanoseconds(value: float) -> Duration:
+    @classmethod
+    def from_nanoseconds(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of nanoseconds"""
 
-    @staticmethod
-    def from_parts(centuries: int, nanoseconds: int) -> Duration:
+    @classmethod
+    def from_parts(cls, centuries: int, nanoseconds: int) -> Duration:
         """Create a normalized duration from its parts"""
 
-    @staticmethod
-    def from_seconds(value: float) -> Duration:
+    @classmethod
+    def from_seconds(cls, value: float) -> Duration:
         """Creates a new duration from the provided number of seconds"""
 
-    @staticmethod
-    def from_total_nanoseconds(nanos: int) -> Duration:
+    @classmethod
+    def from_total_nanoseconds(cls, nanos: int) -> Duration:
         """Creates a new Duration from its full nanoseconds"""
 
     def is_negative(self) -> bool:
@@ -215,78 +213,52 @@ class Duration:
     def total_nanoseconds(self) -> int:
         """Returns the total nanoseconds in a signed 128 bit integer"""
 
-    def __add__(self, value: typing.Any):
+    def __add__(self, value: Duration, /) -> Duration:
         """Return self+value."""
 
-    def __div__(self, other: float): ...
-    def __eq__(self, value: typing.Any) -> bool:
+    def __div__(self, other: float) -> Duration: ...
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple: ...
-    def __gt__(self, value: typing.Any) -> bool:
+    def __getnewargs__(self) -> tuple[str]: ...
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __mul__(self, value: typing.Any):
+    def __mul__(self, value: float, /) -> Duration:
         """Return self*value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
-    def __radd__(self, value: typing.Any):
+    def __radd__(self, value: Duration, /) -> Duration:
         """Return value+self."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
 
-    def __rmul__(self, value: typing.Any):
+    def __rmul__(self, value: float, /) -> Duration:
         """Return value*self."""
 
-    def __rsub__(self, value: typing.Any):
+    def __rsub__(self, value: Duration, /) -> Duration:
         """Return value-self."""
 
     def __str__(self) -> str:
         """Return str(self)."""
 
-    def __sub__(self, value: typing.Any):
+    def __sub__(self, value: Duration, /) -> Duration:
         """Return self-value."""
 
 @typing.final
-class DurationError:
-    __cause__: typing.Any
-    __context__: typing.Any
-    __suppress_context__: typing.Any
-    __traceback__: typing.Any
-    args: typing.Any
-
-    def add_note():
-        """Exception.add_note(note) --
-        add a note to the exception"""
-
-    def with_traceback():
-        """Exception.with_traceback(tb) --
-        set self.__traceback__ to tb and return self."""
-
-    def __getattribute__():
-        """Return getattr(self, name)."""
-
-    def __init__():
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __repr__():
-        """Return repr(self)."""
-
-    def __setstate__(): ...
-    def __str__():
-        """Return str(self)."""
+class DurationError(Exception): ...
 
 @typing.final
 class Epoch:
@@ -298,9 +270,6 @@ class Epoch:
 
     duration: Duration
     time_scale: TimeScale
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(cls, string_repr: str) -> Epoch:
         """Defines a nanosecond-precision Epoch.
@@ -366,52 +335,53 @@ class Epoch:
         );
         ```"""
 
-    @staticmethod
-    def from_bdt_days(days: float) -> Epoch:
+    @classmethod
+    def from_bdt_days(cls, days: float) -> Epoch:
         """Initialize an Epoch from the number of days since the BeiDou Time Epoch,
         defined as January 1st 2006 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def from_bdt_nanoseconds(nanoseconds: float) -> Epoch:
+    @classmethod
+    def from_bdt_nanoseconds(cls, nanoseconds: float) -> Epoch:
         """Initialize an Epoch from the number of days since the BeiDou Time Epoch,
         defined as January 1st 2006 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>).
         This may be useful for time keeping devices that use BDT as a time source."""
 
-    @staticmethod
-    def from_bdt_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_bdt_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the number of seconds since the BeiDou Time Epoch,
         defined as January 1st 2006 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def from_datetime(dt: datetime.datetime) -> Epoch:
+    @classmethod
+    def from_datetime(cls, dt: datetime.datetime) -> Epoch:
         """Builds an Epoch in UTC from the provided datetime after timezone correction if any is present."""
 
-    @staticmethod
-    def from_et_duration(duration_since_j2000: Duration) -> Epoch:
+    @classmethod
+    def from_et_duration(cls, duration_since_j2000: Duration) -> Epoch:
         """Initialize an Epoch from the Ephemeris Time duration past 2000 JAN 01 (J2000 reference)"""
 
-    @staticmethod
-    def from_et_seconds(seconds_since_j2000: float) -> Epoch:
+    @classmethod
+    def from_et_seconds(cls, seconds_since_j2000: float) -> Epoch:
         """Initialize an Epoch from the Ephemeris Time seconds past 2000 JAN 01 (J2000 reference)"""
 
-    @staticmethod
-    def from_gpst_days(days: float) -> Epoch:
+    @classmethod
+    def from_gpst_days(cls, days: float) -> Epoch:
         """Initialize an Epoch from the number of days since the GPS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
-    def from_gpst_nanoseconds(nanoseconds: float) -> Epoch:
+    @classmethod
+    def from_gpst_nanoseconds(cls, nanoseconds: float) -> Epoch:
         """Initialize an Epoch from the number of nanoseconds since the GPS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>).
         This may be useful for time keeping devices that use GPS as a time source."""
 
-    @staticmethod
-    def from_gpst_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_gpst_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the number of seconds since the GPS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
+    @classmethod
     def from_gregorian(
+        cls,
         year: int,
         month: int,
         day: int,
@@ -423,210 +393,218 @@ class Epoch:
     ) -> Epoch:
         """Initialize from the Gregorian parts"""
 
-    @staticmethod
+    @classmethod
     def from_gregorian_at_midnight(
-        year: int, month: int, day: int, time_scale: TimeScale
+        cls, year: int, month: int, day: int, time_scale: TimeScale
     ) -> Epoch:
         """Initialize from the Gregorian parts, time set to midnight"""
 
-    @staticmethod
+    @classmethod
     def from_gregorian_at_noon(
-        year: int, month: int, day: int, time_scale: TimeScale
+        cls, year: int, month: int, day: int, time_scale: TimeScale
     ) -> Epoch:
         """Initialize from the Gregorian parts, time set to noon"""
 
-    @staticmethod
+    @classmethod
     def from_gregorian_utc(
-        year: int, month: int, day: int, hour: int, minute: int, second: int, nanos: int
+        cls,
+        year: int,
+        month: int,
+        day: int,
+        hour: int,
+        minute: int,
+        second: int,
+        nanos: int,
     ) -> Epoch:
         """Builds an Epoch from the provided Gregorian date and time in TAI. If invalid date is provided, this function will panic.
         Use maybe_from_gregorian_tai if unsure."""
 
-    @staticmethod
-    def from_gst_days(days: float) -> Epoch:
+    @classmethod
+    def from_gst_days(cls, days: float) -> Epoch:
         """Initialize an Epoch from the number of days since the Galileo Time Epoch,
         starting on August 21st 1999 Midnight UT,
         (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def from_gst_nanoseconds(nanoseconds: float) -> Epoch:
+    @classmethod
+    def from_gst_nanoseconds(cls, nanoseconds: float) -> Epoch:
         """Initialize an Epoch from the number of nanoseconds since the Galileo Time Epoch,
         starting on August 21st 1999 Midnight UT,
         (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>).
         This may be useful for time keeping devices that use GST as a time source."""
 
-    @staticmethod
-    def from_gst_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_gst_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the number of seconds since the Galileo Time Epoch,
         starting on August 21st 1999 Midnight UT,
         (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def from_jde_et(days: float) -> Epoch:
+    @classmethod
+    def from_jde_et(cls, days: float) -> Epoch:
         """Initialize from the JDE days"""
 
-    @staticmethod
-    def from_jde_tai(days: float) -> Epoch:
+    @classmethod
+    def from_jde_tai(cls, days: float) -> Epoch:
         """Initialize an Epoch from given JDE in TAI time scale"""
 
-    @staticmethod
-    def from_jde_tdb(days: float) -> Epoch:
+    @classmethod
+    def from_jde_tdb(cls, days: float) -> Epoch:
         """Initialize from Dynamic Barycentric Time (TDB) (same as SPICE ephemeris time) in JD days"""
 
-    @staticmethod
-    def from_jde_utc(days: float) -> Epoch:
+    @classmethod
+    def from_jde_utc(cls, days: float) -> Epoch:
         """Initialize an Epoch from given JDE in UTC time scale"""
 
-    @staticmethod
-    def from_mjd_tai(days: float) -> Epoch:
+    @classmethod
+    def from_mjd_tai(cls, days: float) -> Epoch:
         """Initialize an Epoch from given MJD in TAI time scale"""
 
-    @staticmethod
-    def from_mjd_utc(days: float) -> Epoch:
+    @classmethod
+    def from_mjd_utc(cls, days: float) -> Epoch:
         """Initialize an Epoch from given MJD in UTC time scale"""
 
-    @staticmethod
-    def from_ptp_duration(duration: Duration) -> Epoch:
+    @classmethod
+    def from_ptp_duration(cls, duration: Duration) -> Epoch:
         """Initialize an Epoch from the provided IEEE 1588-2008 (PTPv2) duration since TAI midnight 1970 January 01.
         PTP uses the TAI timescale but with the Unix Epoch for compatibility with unix systems."""
 
-    @staticmethod
-    def from_ptp_nanoseconds(nanoseconds: int) -> Epoch:
+    @classmethod
+    def from_ptp_nanoseconds(cls, nanoseconds: int) -> Epoch:
         """Initialize an Epoch from the provided IEEE 1588-2008 (PTPv2) nanoseconds timestamp since TAI midnight 1970 January 01.
         PTP uses the TAI timescale but with the Unix Epoch for compatibility with unix systems."""
 
-    @staticmethod
-    def from_ptp_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_ptp_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the provided IEEE 1588-2008 (PTPv2) second timestamp since TAI midnight 1970 January 01.
         PTP uses the TAI timescale but with the Unix Epoch for compatibility with unix systems."""
 
-    @staticmethod
-    def from_qzsst_days(days: float) -> Epoch:
+    @classmethod
+    def from_qzsst_days(cls, days: float) -> Epoch:
         """Initialize an Epoch from the number of days since the QZSS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
-    def from_qzsst_nanoseconds(nanoseconds: int) -> Epoch:
+    @classmethod
+    def from_qzsst_nanoseconds(cls, nanoseconds: int) -> Epoch:
         """Initialize an Epoch from the number of nanoseconds since the QZSS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>).
         This may be useful for time keeping devices that use QZSS as a time source."""
 
-    @staticmethod
-    def from_qzsst_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_qzsst_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the number of seconds since the QZSS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
-    def from_tai_days(days: float) -> Epoch:
+    @classmethod
+    def from_tai_days(cls, days: float) -> Epoch:
         """Initialize an Epoch from the provided TAI days since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def from_tai_duration(duration: Duration) -> Epoch:
+    @classmethod
+    def from_tai_duration(cls, duration: Duration) -> Epoch:
         """Creates a new Epoch from a Duration as the time difference between this epoch and TAI reference epoch."""
 
-    @staticmethod
-    def from_tai_parts(centuries: int, nanoseconds: int) -> Epoch:
+    @classmethod
+    def from_tai_parts(cls, centuries: int, nanoseconds: int) -> Epoch:
         """Creates a new Epoch from its centuries and nanosecond since the TAI reference epoch."""
 
-    @staticmethod
-    def from_tai_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_tai_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the provided TAI seconds since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def from_tdb_duration(duration_since_j2000: Duration) -> Epoch:
+    @classmethod
+    def from_tdb_duration(cls, duration_since_j2000: Duration) -> Epoch:
         """Initialize from Dynamic Barycentric Time (TDB) (same as SPICE ephemeris time) whose epoch is 2000 JAN 01 noon TAI."""
 
-    @staticmethod
-    def from_tdb_seconds(seconds_j2000: float) -> Epoch:
+    @classmethod
+    def from_tdb_seconds(cls, seconds_j2000: float) -> Epoch:
         """Initialize an Epoch from Dynamic Barycentric Time (TDB) seconds past 2000 JAN 01 midnight (difference than SPICE)
         NOTE: This uses the ESA algorithm, which is a notch more complicated than the SPICE algorithm, but more precise.
         In fact, SPICE algorithm is precise +/- 30 microseconds for a century whereas ESA algorithm should be exactly correct."""
 
-    @staticmethod
-    def from_tt_duration(duration: Duration) -> Epoch:
+    @classmethod
+    def from_tt_duration(cls, duration: Duration) -> Epoch:
         """Initialize an Epoch from the provided TT seconds (approximated to 32.184s delta from TAI)"""
 
-    @staticmethod
-    def from_tt_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_tt_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the provided TT seconds (approximated to 32.184s delta from TAI)"""
 
-    @staticmethod
-    def from_unix_milliseconds(milliseconds: float) -> Epoch:
+    @classmethod
+    def from_unix_milliseconds(cls, milliseconds: float) -> Epoch:
         """Initialize an Epoch from the provided UNIX millisecond timestamp since UTC midnight 1970 January 01."""
 
-    @staticmethod
-    def from_unix_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_unix_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the provided UNIX second timestamp since UTC midnight 1970 January 01."""
 
-    @staticmethod
-    def from_ut1_duration(duration: Duration, provider: Ut1Provider) -> Epoch:
+    @classmethod
+    def from_ut1_duration(cls, duration: Duration, provider: Ut1Provider) -> Epoch:
         """Initialize a new Epoch from a duration in UT1"""
 
-    @staticmethod
-    def from_utc_days(days: float) -> Epoch:
+    @classmethod
+    def from_utc_days(cls, days: float) -> Epoch:
         """Initialize an Epoch from the provided UTC days since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def from_utc_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def from_utc_seconds(cls, seconds: float) -> Epoch:
         """Initialize an Epoch from the provided UTC seconds since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def fromdatetime(dt: datetime.datetime) -> Epoch:
+    @classmethod
+    def fromdatetime(cls, dt: datetime.datetime) -> Epoch:
         """Builds an Epoch in UTC from the provided datetime. Datetime must either NOT have any timezone, or timezone MUST be UTC."""
 
     def hours(self) -> int:
         """Returns the hours of the Gregorian representation  of this epoch in the time scale it was initialized in."""
 
-    @staticmethod
-    def init_from_bdt_days(days: float) -> Epoch:
+    @classmethod
+    def init_from_bdt_days(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_bdt_days` instead
         Initialize an Epoch from the number of days since the BeiDou Time Epoch,
         defined as January 1st 2006 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def init_from_bdt_nanoseconds(nanoseconds: float) -> Epoch:
+    @classmethod
+    def init_from_bdt_nanoseconds(cls, nanoseconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_bdt_nanoseconds` instead
         Initialize an Epoch from the number of days since the BeiDou Time Epoch,
         defined as January 1st 2006 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>).
         This may be useful for time keeping devices that use BDT as a time source."""
 
-    @staticmethod
-    def init_from_bdt_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_bdt_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_bdt_seconds` instead
         Initialize an Epoch from the number of seconds since the BeiDou Time Epoch,
         defined as January 1st 2006 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def init_from_et_duration(duration_since_j2000: Duration) -> Epoch:
+    @classmethod
+    def init_from_et_duration(cls, duration_since_j2000: Duration) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_et_duration` instead
         Initialize an Epoch from the Ephemeris Time duration past 2000 JAN 01 (J2000 reference)"""
 
-    @staticmethod
-    def init_from_et_seconds(seconds_since_j2000: float) -> Epoch:
+    @classmethod
+    def init_from_et_seconds(cls, seconds_since_j2000: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_et_seconds` instead
         Initialize an Epoch from the Ephemeris Time seconds past 2000 JAN 01 (J2000 reference)"""
 
-    @staticmethod
-    def init_from_gpst_days(days: float) -> Epoch:
+    @classmethod
+    def init_from_gpst_days(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gpst_days` instead
         Initialize an Epoch from the number of days since the GPS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
-    def init_from_gpst_nanoseconds(nanoseconds: float) -> Epoch:
+    @classmethod
+    def init_from_gpst_nanoseconds(cls, nanoseconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gpst_nanoseconds` instead
         Initialize an Epoch from the number of nanoseconds since the GPS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>).
         This may be useful for time keeping devices that use GPS as a time source."""
 
-    @staticmethod
-    def init_from_gpst_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_gpst_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gpst_seconds` instead
         Initialize an Epoch from the number of seconds since the GPS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
+    @classmethod
     def init_from_gregorian(
+        cls,
         year: int,
         month: int,
         day: int,
@@ -639,158 +617,165 @@ class Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gregorian` instead
         Initialize from the Gregorian parts"""
 
-    @staticmethod
+    @classmethod
     def init_from_gregorian_at_midnight(
-        year: int, month: int, day: int, time_scale: TimeScale
+        cls, year: int, month: int, day: int, time_scale: TimeScale
     ) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gregorian_at_midnight` instead
         Initialize from the Gregorian parts, time set to midnight"""
 
-    @staticmethod
+    @classmethod
     def init_from_gregorian_at_noon(
-        year: int, month: int, day: int, time_scale: TimeScale
+        cls, year: int, month: int, day: int, time_scale: TimeScale
     ) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gregorian_at_noon` instead
         Initialize from the Gregorian parts, time set to noon"""
 
-    @staticmethod
+    @classmethod
     def init_from_gregorian_utc(
-        year: int, month: int, day: int, hour: int, minute: int, second: int, nanos: int
+        cls,
+        year: int,
+        month: int,
+        day: int,
+        hour: int,
+        minute: int,
+        second: int,
+        nanos: int,
     ) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gregorian_utc` instead
         Builds an Epoch from the provided Gregorian date and time in TAI. If invalid date is provided, this function will panic.
         Use maybe_from_gregorian_tai if unsure."""
 
-    @staticmethod
-    def init_from_gst_days(days: float) -> Epoch:
+    @classmethod
+    def init_from_gst_days(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gst_days` instead
         Initialize an Epoch from the number of days since the Galileo Time Epoch,
         starting on August 21st 1999 Midnight UT,
         (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def init_from_gst_nanoseconds(nanoseconds: float) -> Epoch:
+    @classmethod
+    def init_from_gst_nanoseconds(cls, nanoseconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gst_nanoseconds` instead
         Initialize an Epoch from the number of nanoseconds since the Galileo Time Epoch,
         starting on August 21st 1999 Midnight UT,
         (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>).
         This may be useful for time keeping devices that use GST as a time source."""
 
-    @staticmethod
-    def init_from_gst_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_gst_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_gst_seconds` instead
         Initialize an Epoch from the number of seconds since the Galileo Time Epoch,
         starting on August 21st 1999 Midnight UT,
         (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS>)."""
 
-    @staticmethod
-    def init_from_jde_et(days: float) -> Epoch:
+    @classmethod
+    def init_from_jde_et(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_jde_et` instead
         Initialize from the JDE days"""
 
-    @staticmethod
-    def init_from_jde_tai(days: float) -> Epoch:
+    @classmethod
+    def init_from_jde_tai(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_jde_tai` instead
         Initialize an Epoch from given JDE in TAI time scale"""
 
-    @staticmethod
-    def init_from_jde_tdb(days: float) -> Epoch:
+    @classmethod
+    def init_from_jde_tdb(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_jde_tdb` instead
         Initialize from Dynamic Barycentric Time (TDB) (same as SPICE ephemeris time) in JD days"""
 
-    @staticmethod
-    def init_from_jde_utc(days: float) -> Epoch:
+    @classmethod
+    def init_from_jde_utc(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_jde_utc` instead
         Initialize an Epoch from given JDE in UTC time scale"""
 
-    @staticmethod
-    def init_from_mjd_tai(days: float) -> Epoch:
+    @classmethod
+    def init_from_mjd_tai(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_mjd_tai` instead
         Initialize an Epoch from given MJD in TAI time scale"""
 
-    @staticmethod
-    def init_from_mjd_utc(days: float) -> Epoch:
+    @classmethod
+    def init_from_mjd_utc(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_mjd_utc` instead
         Initialize an Epoch from given MJD in UTC time scale"""
 
-    @staticmethod
-    def init_from_qzsst_days(days: float) -> Epoch:
+    @classmethod
+    def init_from_qzsst_days(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_qzsst_days` instead
         Initialize an Epoch from the number of days since the QZSS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
-    def init_from_qzsst_nanoseconds(nanoseconds: int) -> Epoch:
+    @classmethod
+    def init_from_qzsst_nanoseconds(cls, nanoseconds: int) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_qzsst_nanoseconds` instead
         Initialize an Epoch from the number of nanoseconds since the QZSS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>).
         This may be useful for time keeping devices that use QZSS as a time source."""
 
-    @staticmethod
-    def init_from_qzsst_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_qzsst_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_qzsst_seconds` instead
         Initialize an Epoch from the number of seconds since the QZSS Time Epoch,
         defined as UTC midnight of January 5th to 6th 1980 (cf. <https://gssc.esa.int/navipedia/index.php/Time_References_in_GNSS#GPS_Time_.28GPST.29>)."""
 
-    @staticmethod
-    def init_from_tai_days(days: float) -> Epoch:
+    @classmethod
+    def init_from_tai_days(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tai_days` instead
         Initialize an Epoch from the provided TAI days since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def init_from_tai_duration(duration: Duration) -> Epoch:
+    @classmethod
+    def init_from_tai_duration(cls, duration: Duration) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tai_duration` instead
         Creates a new Epoch from a Duration as the time difference between this epoch and TAI reference epoch."""
 
-    @staticmethod
-    def init_from_tai_parts(centuries: int, nanoseconds: int) -> Epoch:
+    @classmethod
+    def init_from_tai_parts(cls, centuries: int, nanoseconds: int) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tai_parts` instead
         Creates a new Epoch from its centuries and nanosecond since the TAI reference epoch."""
 
-    @staticmethod
-    def init_from_tai_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_tai_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tai_seconds` instead
         Initialize an Epoch from the provided TAI seconds since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def init_from_tdb_duration(duration_since_j2000: Duration) -> Epoch:
+    @classmethod
+    def init_from_tdb_duration(cls, duration_since_j2000: Duration) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tdb_duration` instead
         Initialize from Dynamic Barycentric Time (TDB) (same as SPICE ephemeris time) whose epoch is 2000 JAN 01 noon TAI."""
 
-    @staticmethod
-    def init_from_tdb_seconds(seconds_j2000: float) -> Epoch:
+    @classmethod
+    def init_from_tdb_seconds(cls, seconds_j2000: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tdb_seconds` instead
         Initialize an Epoch from Dynamic Barycentric Time (TDB) seconds past 2000 JAN 01 midnight (difference than SPICE)
         NOTE: This uses the ESA algorithm, which is a notch more complicated than the SPICE algorithm, but more precise.
         In fact, SPICE algorithm is precise +/- 30 microseconds for a century whereas ESA algorithm should be exactly correct."""
 
-    @staticmethod
-    def init_from_tt_duration(duration: Duration) -> Epoch:
+    @classmethod
+    def init_from_tt_duration(cls, duration: Duration) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tt_duration` instead
         Initialize an Epoch from the provided TT seconds (approximated to 32.184s delta from TAI)"""
 
-    @staticmethod
-    def init_from_tt_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_tt_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_tt_seconds` instead
         Initialize an Epoch from the provided TT seconds (approximated to 32.184s delta from TAI)"""
 
-    @staticmethod
-    def init_from_unix_milliseconds(milliseconds: float) -> Epoch:
+    @classmethod
+    def init_from_unix_milliseconds(cls, milliseconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_unix_milliseconds` instead
         Initialize an Epoch from the provided UNIX millisecond timestamp since UTC midnight 1970 January 01."""
 
-    @staticmethod
-    def init_from_unix_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_unix_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_unix_seconds` instead
         Initialize an Epoch from the provided UNIX second timestamp since UTC midnight 1970 January 01."""
 
-    @staticmethod
-    def init_from_utc_days(days: float) -> Epoch:
+    @classmethod
+    def init_from_utc_days(cls, days: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_utc_days` instead
         Initialize an Epoch from the provided UTC days since 1900 January 01 at midnight"""
 
-    @staticmethod
-    def init_from_utc_seconds(seconds: float) -> Epoch:
+    @classmethod
+    def init_from_utc_seconds(cls, seconds: float) -> Epoch:
         """WARNING: Deprecated since 4.1.1; Use `from_utc_seconds` instead
         Initialize an Epoch from the provided UTC seconds since 1900 January 01 at midnight"""
 
@@ -988,16 +973,16 @@ class Epoch:
     def strftime(self, format_str: str) -> str:
         """Formats the epoch according to the given format string. Supports a subset of C89 and hifitime-specific format codes. Refer to <https://docs.rs/hifitime/latest/hifitime/efmt/format/struct.Format.html> for available format options."""
 
-    @staticmethod
-    def strptime(epoch_str: str, format_str: str) -> Epoch:
+    @classmethod
+    def strptime(cls, epoch_str: str, format_str: str) -> Epoch:
         """Equivalent to `datetime.strptime`, refer to <https://docs.rs/hifitime/latest/hifitime/efmt/format/struct.Format.html> for format options"""
 
-    @staticmethod
-    def system_now() -> Epoch:
+    @classmethod
+    def system_now(cls) -> Epoch:
         """Returns the computer clock in UTC"""
 
-    def timedelta(self, other: Duration) -> Duration:
-        """Differences between two epochs"""
+    def timedelta(self, other: Epoch) -> Duration:
+        """Difference between two epochs"""
 
     def to_bdt_days(self) -> float:
         """Returns days past BDT (BeiDou) Time Epoch, defined as Jan 01 2006 UTC
@@ -1014,9 +999,7 @@ class Epoch:
     def to_bdt_seconds(self) -> float:
         """Returns seconds past BDT (BeiDou) Time Epoch"""
 
-    def to_datetime(
-        self, set_tz: typing.Optional[bool | None] = None
-    ) -> datetime.datetime:
+    def to_datetime(self, set_tz: bool | None = None) -> datetime.datetime:
         """Returns a Python datetime object from this Epoch (truncating the nanoseconds away)
         If set_tz is True, then this will return a time zone aware datetime object"""
 
@@ -1272,9 +1255,7 @@ class Epoch:
     def to_utc_seconds(self) -> float:
         """Returns the number of UTC seconds since the TAI epoch"""
 
-    def todatetime(
-        self, set_tz: typing.Optional[bool | None] = None
-    ) -> datetime.datetime:
+    def todatetime(self, set_tz: bool | None = None) -> datetime.datetime:
         """Returns a Python datetime object from this Epoch (truncating the nanoseconds away).
         If set_tz is True, then this will return a time zone aware datetime object"""
 
@@ -1358,80 +1339,55 @@ class Epoch:
     def year_days_of_year(self) -> tuple:
         """Returns the year and the days in the year so far (days of year)."""
 
-    def __add__(self, value: typing.Any):
+    def __add__(self, value: Duration, /) -> Epoch:
         """Return self+value."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple: ...
-    def __gt__(self, value: typing.Any) -> bool:
+    def __getnewargs__(self) -> tuple[str]: ...
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
-    def __radd__(self, value: typing.Any):
+    def __radd__(self, value: Duration, /) -> Epoch:
         """Return value+self."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
 
-    def __rsub__(self, value: typing.Any):
+    def __rsub__(self, value: Epoch, /) -> Duration:
         """Return value-self."""
 
     def __str__(self) -> str:
         """Return str(self)."""
 
-    def __sub__(self, value: typing.Any):
+    @typing.overload
+    def __sub__(self, value: Duration, /) -> Epoch:
         """Return self-value."""
 
+    @typing.overload
+    def __sub__(self, value: Epoch, /) -> Duration: ...
+
 @typing.final
-class HifitimeError:
-    __cause__: typing.Any
-    __context__: typing.Any
-    __suppress_context__: typing.Any
-    __traceback__: typing.Any
-    args: typing.Any
-
-    def add_note():
-        """Exception.add_note(note) --
-        add a note to the exception"""
-
-    def with_traceback():
-        """Exception.with_traceback(tb) --
-        set self.__traceback__ to tb and return self."""
-
-    def __getattribute__():
-        """Return getattr(self, name)."""
-
-    def __init__():
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __repr__():
-        """Return repr(self)."""
-
-    def __setstate__(): ...
-    def __str__():
-        """Return str(self)."""
+class HifitimeError(Exception): ...
 
 @typing.final
 class LatestLeapSeconds:
     """List of leap seconds from <https://data.iana.org/time-zones/data/leap-seconds.list>.
     This list corresponds the number of seconds in TAI to the UTC offset and to whether it was an announced leap second or not.
     The unannoucned leap seconds come from dat.c in the SOFA library."""
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
 
     def __new__(cls) -> LatestLeapSeconds:
         """List of leap seconds from <https://data.iana.org/time-zones/data/leap-seconds.list>.
@@ -1454,9 +1410,6 @@ class LatestLeapSeconds:
 class LeapSecondsFile:
     """A leap second provider that uses an IERS formatted leap seconds file."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(cls, path: str) -> LeapSecondsFile:
         """A leap second provider that uses an IERS formatted leap seconds file."""
 
@@ -1467,31 +1420,28 @@ class LeapSecondsFile:
 class MonthName:
     """Defines Month names, can be initialized either from its variant or its integer (1 for January)."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(cls, month: int) -> MonthName:
         """Defines Month names, can be initialized either from its variant or its integer (1 for January)."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -1510,82 +1460,51 @@ class MonthName:
     September: MonthName = ...
 
 @typing.final
-class ParsingError:
-    __cause__: typing.Any
-    __context__: typing.Any
-    __suppress_context__: typing.Any
-    __traceback__: typing.Any
-    args: typing.Any
-
-    def add_note():
-        """Exception.add_note(note) --
-        add a note to the exception"""
-
-    def with_traceback():
-        """Exception.with_traceback(tb) --
-        set self.__traceback__ to tb and return self."""
-
-    def __getattribute__():
-        """Return getattr(self, name)."""
-
-    def __init__():
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __repr__():
-        """Return repr(self)."""
-
-    def __setstate__(): ...
-    def __str__():
-        """Return str(self)."""
+class ParsingError(Exception): ...
 
 @typing.final
 class Polynomial:
     """Interpolation [Polynomial] used for example in [TimeScale]
     maintenance, precise monitoring or conversions."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> Polynomial:
-        """Interpolation [Polynomial] used for example in [TimeScale]
-        maintenance, precise monitoring or conversions."""
-
     def correction_duration(self, time_interval: Duration) -> Duration:
         """Calculate the correction (as [Duration] once again) from [Self] and given
         the interpolation time interval"""
 
-    @staticmethod
-    def from_constant_offset(constant: Duration) -> Polynomial:
+    @classmethod
+    def from_constant_offset(cls, constant: Duration) -> Polynomial:
         """Create a [Polynomial] structure that is only made of a static offset"""
 
-    @staticmethod
-    def from_constant_offset_nanoseconds(nanos: float) -> Polynomial:
+    @classmethod
+    def from_constant_offset_nanoseconds(cls, nanos: float) -> Polynomial:
         """Create a [Polynomial] structure from a static offset expressed in nanoseconds"""
 
-    @staticmethod
-    def from_offset_and_rate(constant: Duration, rate: Duration) -> Polynomial:
+    @classmethod
+    def from_offset_and_rate(cls, constant: Duration, rate: Duration) -> Polynomial:
         """Create a [Polynomial] structure from both static offset and rate of change:"""
 
-    @staticmethod
-    def from_offset_rate_nanoseconds(offset_ns: float, drift_ns_s: float) -> Polynomial:
+    @classmethod
+    def from_offset_rate_nanoseconds(
+        cls, offset_ns: float, drift_ns_s: float
+    ) -> Polynomial:
         """Create a [Polynomial] structure from a static offset and drift, in nanoseconds and nanoseconds.s⁻¹"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __str__(self) -> str:
@@ -1595,34 +1514,28 @@ class Polynomial:
 class TimeScale:
     """Enum of the different time systems available"""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> TimeScale:
-        """Enum of the different time systems available"""
-
     def uses_leap_seconds(self) -> bool:
         """Returns true if self takes leap seconds into account"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
@@ -1647,9 +1560,6 @@ class TimeSeries:
 
     (Python documentation hints)"""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
         cls, start: Epoch, end: Epoch, step: Duration, inclusive: bool
     ) -> TimeSeries:
@@ -1657,29 +1567,29 @@ class TimeSeries:
 
         (Python documentation hints)"""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __getnewargs__(self) -> typing.Tuple: ...
-    def __gt__(self, value: typing.Any) -> bool:
+    def __getnewargs__(self) -> tuple[Epoch, Epoch, Duration, bool]: ...
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __iter__(self) -> typing.Any:
+    def __iter__(self) -> TimeSeries:
         """Implement iter(self)."""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
-    def __next__(self) -> typing.Any:
+    def __next__(self) -> Epoch:
         """Implement next(self)."""
 
     def __repr__(self) -> str:
@@ -1692,54 +1602,48 @@ class TimeSeries:
 class Unit:
     """An Enum to perform time unit conversions."""
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> Unit:
-        """An Enum to perform time unit conversions."""
-
-    def from_seconds(self) -> typing.Any: ...
-    def in_seconds(self) -> typing.Any: ...
-    def __add__(self, value: typing.Any):
+    def from_seconds(self) -> float: ...
+    def in_seconds(self) -> float: ...
+    def __add__(self, value: Unit, /) -> Duration:
         """Return self+value."""
 
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __mul__(self, value: typing.Any):
+    def __mul__(self, value: float, /) -> Duration:
         """Return self*value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
-    def __radd__(self, value: typing.Any):
+    def __radd__(self, value: Unit, /) -> Duration:
         """Return value+self."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
 
-    def __rmul__(self, value: typing.Any):
+    def __rmul__(self, value: float, /) -> Duration:
         """Return value*self."""
 
-    def __rsub__(self, value: typing.Any):
+    def __rsub__(self, value: Unit, /) -> Duration:
         """Return value-self."""
 
-    def __sub__(self, value: typing.Any):
+    def __sub__(self, value: Unit, /) -> Duration:
         """Return self-value."""
     Century: Unit = ...
     Day: Unit = ...
@@ -1758,17 +1662,14 @@ class Ut1Provider:
     data: list
     iter_pos: int
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(cls) -> Ut1Provider:
         """A structure storing all of the TAI-UT1 data"""
 
     def as_list(self) -> list:
         """Returns the list of Delta TAI-UT1 values"""
 
-    @staticmethod
-    def from_eop_file(path: str) -> Ut1Provider:
+    @classmethod
+    def from_eop_file(cls, path: str) -> Ut1Provider:
         """Builds a UT1 provider from the provided path to an EOP file."""
 
     def __repr__(self) -> str:
@@ -1776,29 +1677,25 @@ class Ut1Provider:
 
 @typing.final
 class Weekday:
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(cls) -> Weekday: ...
-    def __eq__(self, value: typing.Any) -> bool:
+    def __eq__(self, value: object, /) -> bool:
         """Return self==value."""
 
-    def __ge__(self, value: typing.Any) -> bool:
+    def __ge__(self, value: object, /) -> bool:
         """Return self>=value."""
 
-    def __gt__(self, value: typing.Any) -> bool:
+    def __gt__(self, value: object, /) -> bool:
         """Return self>value."""
 
-    def __int__(self) -> None:
+    def __int__(self) -> int:
         """int(self)"""
 
-    def __le__(self, value: typing.Any) -> bool:
+    def __le__(self, value: object, /) -> bool:
         """Return self<=value."""
 
-    def __lt__(self, value: typing.Any) -> bool:
+    def __lt__(self, value: object, /) -> bool:
         """Return self<value."""
 
-    def __ne__(self, value: typing.Any) -> bool:
+    def __ne__(self, value: object, /) -> bool:
         """Return self!=value."""
 
     def __repr__(self) -> str:
