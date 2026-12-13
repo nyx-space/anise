@@ -354,6 +354,8 @@ impl Encode for PlanetaryData {
 }
 
 impl<'a> Decode<'a> for PlanetaryData {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let object_id: NaifId = decoder.decode()?;
         let parent_id: NaifId = decoder.decode()?;

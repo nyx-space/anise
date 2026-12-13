@@ -314,6 +314,8 @@ impl Encode for TerrainMask {
 }
 
 impl<'a> Decode<'a> for TerrainMask {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             azimuth_deg: decoder.decode()?,
@@ -343,6 +345,8 @@ impl Encode for Location {
 }
 
 impl<'a> Decode<'a> for Location {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             latitude_deg: decoder.decode()?,

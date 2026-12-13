@@ -433,6 +433,8 @@ impl Default for EulerParameter {
 }
 
 impl<'a> Decode<'a> for EulerParameter {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let from = decoder.decode()?;
         let to = decoder.decode()?;
