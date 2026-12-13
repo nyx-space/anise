@@ -10,9 +10,6 @@ resolution-markers = [
 [[package]]
 name = "anise"
 source = { editable = "." }
-dependencies = [
-    { name = "matplotlib" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -26,7 +23,6 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "matplotlib", specifier = ">=3.11.2" }]
 
 [package.metadata.requires-dev]
 dev = [

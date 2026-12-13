@@ -1,1 +1,0 @@
-904e926bd3e4bbd35c4ba61afe38977152c04695f538c162af0b0a6eafa19d4d  earth_itrf2020_latest.bpc

@@ -501,7 +501,7 @@ mod ut_quaternion {
     };
 
     use super::{EPSILON, EulerParameter, Quaternion, Vector3};
-    use core::f64::consts::{FRAC_PI_2, PI};
+    use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
     #[test]
     fn test_quat_frames() {
@@ -604,8 +604,6 @@ mod ut_quaternion {
 
     #[test]
     fn test_uvec_angle_sub_milliarcsecond_and_full_range() {
-        use core::f64::consts::TAU;
-
         // Sub-milliarcsecond rotation (~0.35 mas = 1.7e-9 rad), where cos(theta/2) rounds to 1.0 in f64.
         let tiny_rad = 1.7e-9_f64;
         let dcm_tiny = DCM::r3(tiny_rad, 0, 1);
