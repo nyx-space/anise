@@ -916,13 +916,71 @@ class Inertia:
 
 @typing.final
 class LocalFrame:
-    def __new__(cls, value: str) -> LocalFrame: ...
+    """Orbit-relative frames from the [SANA registry](https://sanaregistry.org/r/orbit_relative_reference_frames/).
+
+    Let R be the unit radius, V the unit velocity, H the unit orbital normal,
+    E the unit ascending-node direction, and P the unit periapsis direction.
+
+    | Frame | X | Y | Z |
+    | --- | --- | --- | --- |
+    | RSW (RIC/RTN/RCN) | R | H × R | H |
+    | VNC | V | H | V × H |
+    | TNW | V | H × V | H |
+    | NTW | V × H | V | H |
+    | EQW | E | H × E | H |
+    | PQW | P | H × P | H |
+
+    Bare names rotate under the two-body assumption, except EQW and PQW.
+    Quasi-inertial variants omit transport. The input state must be inertial.
+    EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
+    OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN."""
+
+    def __new__(cls, value: str) -> LocalFrame:
+        """Orbit-relative frames from the [SANA registry](https://sanaregistry.org/r/orbit_relative_reference_frames/).
+
+        Let R be the unit radius, V the unit velocity, H the unit orbital normal,
+        E the unit ascending-node direction, and P the unit periapsis direction.
+
+        | Frame | X | Y | Z |
+        | --- | --- | --- | --- |
+        | RSW (RIC/RTN/RCN) | R | H × R | H |
+        | VNC | V | H | V × H |
+        | TNW | V | H × V | H |
+        | NTW | V × H | V | H |
+        | EQW | E | H × E | H |
+        | PQW | P | H × P | H |
+
+        Bare names rotate under the two-body assumption, except EQW and PQW.
+        Quasi-inertial variants omit transport. The input state must be inertial.
+        EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
+        OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN."""
+
+    def __eq__(self, value: object, /) -> bool:
+        """Return self==value."""
+
+    def __ge__(self, value: object, /) -> bool:
+        """Return self>=value."""
+
+    def __gt__(self, value: object, /) -> bool:
+        """Return self>value."""
+
     def __int__(self) -> int:
         """int(self)"""
 
+    def __le__(self, value: object, /) -> bool:
+        """Return self<=value."""
+
+    def __lt__(self, value: object, /) -> bool:
+        """Return self<value."""
+
+    def __ne__(self, value: object, /) -> bool:
+        """Return self!=value."""
+
     def __repr__(self) -> str:
         """Return repr(self)."""
-    def __str__(self) -> str: ...
+
+    def __str__(self) -> str:
+        """Return str(self)."""
     EQW: LocalFrame = ...
     Inertial: LocalFrame = ...
     LVLH: LocalFrame = ...
@@ -1216,7 +1274,8 @@ class Orbit:
         """Returns the Brouwer-short mean Argument of Perigee in degrees."""
 
     def aop_deg(self) -> float:
-        """Returns the argument of periapsis in degrees"""
+        """Returns the argument of periapsis in degrees.
+        For equatorial orbits, measure periapsis from +X in the direction of motion."""
 
     def apoapsis_altitude_km(self) -> float:
         """Returns the altitude of apoapsis (or apogee around Earth), in kilometers."""
@@ -1369,6 +1428,9 @@ class Orbit:
         3. Build the DCM with these unit vectors
         4. Return the DCM structure."""
 
+    def dcm3x3_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
+        """Returns the instantaneous local axes of an inertial state without transport."""
+
     def dcm_from_lvlh_to_inertial(self) -> rotation.DCM:
         """Builds the DCM from LVLH to the state's inertial frame.
 
@@ -1475,9 +1537,6 @@ class Orbit:
         # Note on the time derivative
         If the pre or post states cannot be computed, then the time derivative of the DCM will _not_ be set.
         Further note that most astrodynamics tools do *not* account for the time derivative in the RIC frame."""
-
-    def dcm3x3_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
-        """Returns the instantaneous local axes of an inertial state without transport."""
 
     def dcm_to_inertial(self, local_frame: LocalFrame) -> rotation.DCM:
         """Returns the DCM to rotate this orbit from the provided local frame to the inertial frame."""

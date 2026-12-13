@@ -38,6 +38,8 @@ use pyo3::prelude::*;
 /// Quasi-inertial variants omit transport. The input state must be inertial.
 /// EQW is undefined for equatorial orbits; PQW is undefined for circular orbits.
 /// OEM/OPM output retains legacy RTN and TNW tokens; RCN is an alias of RIC/RTN.
+///
+/// :type value: str
 #[non_exhaustive]
 pub enum LocalFrame {
     Inertial,
@@ -139,10 +141,6 @@ impl core::str::FromStr for LocalFrame {
 #[cfg(feature = "python")]
 #[pymethods]
 impl LocalFrame {
-    /// Parses a local frame name.
-    ///
-    /// :type value: str
-    /// :rtype: LocalFrame
     #[new]
     fn py_new(value: &str) -> PyResult<Self> {
         value
