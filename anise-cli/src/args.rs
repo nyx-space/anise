@@ -4,7 +4,7 @@ use clap::{Args, Parser, Subcommand};
 use hifitime::Epoch;
 
 #[derive(Parser, Debug)]
-#[clap(name="ANISE", author="Rabotin and ANISE contributors", version, about, long_about = None)]
+#[clap(name="ANISE", author="Rabotin, Nyx Space <https://nyxspace.com>", version, about, long_about = None)]
 pub struct CliArgs {
     #[clap(subcommand)]
     pub action: Actions,

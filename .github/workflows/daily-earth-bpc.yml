@@ -1,0 +1,149 @@
+name: Daily Earth ITRF BPC Build
+
+on:
+  schedule:
+    # Run daily at 06:00 UTC after IERS Bulletin A / Paris Observatory EOP publications
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  ANISE_LOG: info
+  RUST_BACKTRACE: 1
+  GCS_BUCKET: public-data.nyxspace.com
+  GCS_PREFIX: kernels/pck
+
+jobs:
+  build-and-publish-earth-bpc:
+    name: Build & Publish Earth ITRF2000 / ITRF2020 BPC Kernels
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download IERS finals2000A and IGN/IERS EOP 20 C04 files
+        run: |
+          set -euo pipefail
+          mkdir -p eop_data
+
+          echo "Downloading IERS finals2000A.all..."
+          curl -fsSL --retry 3 --retry-delay 5 \
+            -o eop_data/finals2000A.all \
+            https://datacenter.iers.org/data/9/finals2000A.all \
+          || curl -fsSL --retry 3 --retry-delay 5 \
+            -o eop_data/finals2000A.all \
+            https://maia.usno.navy.mil/ser7/finals2000A.all
+
+          echo "Downloading IGN / Paris Observatory IERS EOP 20 C04 (ITRF2020)..."
+          curl -fsSL --retry 3 --retry-delay 5 \
+            -o eop_data/eopc04.1962-now \
+            https://hpiers.obspm.fr/iers/eop/eopc04/eopc04.1962-now \
+          || curl -fsSL --retry 3 --retry-delay 5 \
+            -o eop_data/eopc04.1962-now \
+            https://datacenter.iers.org/data/latestVersion/EOP_20_C04_one_file_1962-now.txt
+
+          ls -lh eop_data/
+
+      - name: Build anise-eop and anise-cli (release)
+        run: cargo build --release -p anise-eop -p anise-cli
+
+      - name: Inspect downloaded EOP sources
+        run: |
+          ./target/release/anise-eop inspect eop_data/finals2000A.all
+          echo "---"
+          ./target/release/anise-eop inspect eop_data/eopc04.1962-now
+
+      - name: Build Earth ITRF2000 and ITRF2020 BPC kernels and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p dist/pck
+
+          # ITRF2000 (IAU 2000A CIO theory, orientation ID 30000) from IERS finals2000A.all
+          ./target/release/anise-eop build \
+            --input eop_data/finals2000A.all \
+            --model itrf00 \
+            --format iers \
+            --output-dir dist/pck \
+            --also-latest \
+            --write-checksums
+
+          # ITRF2020 (IAU 2006/2000A CIO theory, orientation ID 30020) from IGN / Paris Observatory
+          # EOP 20 C04, extended beyond the last definitive C04 datum with rapid/predicted values
+          # from finals2000A.all while naming the dated kernel after the last definitive C04 datum.
+          ./target/release/anise-eop build \
+            --input eop_data/eopc04.1962-now \
+            --model itrf20 \
+            --format ign \
+            --extend-with eop_data/finals2000A.all \
+            --output-dir dist/pck \
+            --also-latest \
+            --write-checksums
+
+          ls -lh dist/pck/ dist/pck/sha2/ dist/pck/crc32/
+
+      - name: Verify generated BPC kernels with anise-cli
+        run: |
+          set -euo pipefail
+          for bpc in dist/pck/*.bpc; do
+            fname=$(basename "$bpc")
+            crc_hex=$(awk '{print $1}' "dist/pck/crc32/${fname}.txt")
+            crc_dec=$((16#${crc_hex}))
+            echo "Verifying ${fname} (CRC32 0x${crc_hex} / ${crc_dec})..."
+            ./target/release/anise-cli check "$bpc" --crc32-checksum "$crc_dec"
+            ./target/release/anise-cli inspect "$bpc"
+          done
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Upload BPC kernels and checksums to GCP Cloud Storage
+        run: |
+          set -euo pipefail
+          DEST="gs://${GCS_BUCKET}/${GCS_PREFIX}"
+
+          # Upload immutable dated kernels and checksums
+          gcloud storage cp \
+            dist/pck/earth_itrf2000_[0-9]*.bpc \
+            dist/pck/earth_itrf2020_[0-9]*.bpc \
+            "${DEST}/"
+
+          gcloud storage cp \
+            dist/pck/sha2/earth_itrf2000_[0-9]*.bpc.txt \
+            dist/pck/sha2/earth_itrf2020_[0-9]*.bpc.txt \
+            "${DEST}/sha2/"
+
+          gcloud storage cp \
+            dist/pck/crc32/earth_itrf2000_[0-9]*.bpc.txt \
+            dist/pck/crc32/earth_itrf2020_[0-9]*.bpc.txt \
+            "${DEST}/crc32/"
+
+          # Upload rolling *_latest.bpc files and their checksums with a short cache TTL
+          gcloud storage cp \
+            --cache-control="public, max-age=3600" \
+            dist/pck/earth_itrf2000_latest.bpc \
+            dist/pck/earth_itrf2020_latest.bpc \
+            "${DEST}/"
+
+          gcloud storage cp \
+            --cache-control="public, max-age=3600" \
+            dist/pck/sha2/earth_itrf2000_latest.bpc.txt \
+            dist/pck/sha2/earth_itrf2020_latest.bpc.txt \
+            "${DEST}/sha2/"
+
+          gcloud storage cp \
+            --cache-control="public, max-age=3600" \
+            dist/pck/crc32/earth_itrf2000_latest.bpc.txt \
+            dist/pck/crc32/earth_itrf2020_latest.bpc.txt \
+            "${DEST}/crc32/"

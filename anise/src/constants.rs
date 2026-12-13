@@ -259,6 +259,12 @@ pub mod orientations {
     pub const IAU_EARTH: NaifId = 399;
     /// High fidelity Earth frame orientation by the NAIF, requires the "Earth high prec" BPC kernel
     pub const ITRF93: NaifId = 3000;
+    /// High fidelity Earth frame orientation using IAU 2000A CIO-based theory (IERS finals2000A), requires an ITRF2000 BPC kernel.
+    /// Assigned in the 300xx Earth PCK ID range (parallel to Moon's 310xx) to avoid colliding with NAIF's ITRF93 (3000).
+    pub const ITRF00: NaifId = 30000;
+    /// High fidelity Earth frame orientation using IAU 2006/2000A CIO-based theory (IGN / IERS EOP 20 C04), requires an ITRF2020 BPC kernel.
+    /// Assigned in the 300xx Earth PCK ID range (parallel to Moon's 310xx) to avoid colliding with NAIF's ITRF93 (3000).
+    pub const ITRF20: NaifId = 30020;
     /// Low fidelity Moon frame orientation by the International Astronomical Union (IAU)
     pub const IAU_MOON: NaifId = 301;
     /// High fidelity Moon Mean Earth equator orientation frame (used for cartography), requires the Moon PA BPC kernel
@@ -339,6 +345,8 @@ pub mod orientations {
             MOON_PA => Some("MOON_PA"),
             J2000 => Some("J2000"),
             ITRF93 => Some("ITRF93"),
+            ITRF00 => Some("ITRF00"),
+            ITRF20 => Some("ITRF20"),
             IAU_MARS => Some("IAU_MARS"),
             IAU_JUPITER => Some("IAU_JUPITER"),
             IAU_SATURN => Some("IAU_SATURN"),
@@ -374,6 +382,8 @@ pub mod orientations {
             "MOON_ME" => Ok(MOON_ME),
             "MOON_PA" => Ok(MOON_PA),
             "ITRF93" => Ok(ITRF93),
+            "ITRF00" | "ITRF2000" => Ok(ITRF00),
+            "ITRF20" | "ITRF2020" => Ok(ITRF20),
             "IAU_MARS" => Ok(IAU_MARS),
             "IAU_JUPITER" => Ok(IAU_JUPITER),
             "IAU_SATURN" => Ok(IAU_SATURN),
@@ -462,6 +472,10 @@ pub mod frames {
 
     /// High fidelity Earth centered body fixed frame by the NAIF, requires the "Earth high prec" BPC kernel
     pub const EARTH_ITRF93: Frame = Frame::new(EARTH, ITRF93);
+    /// High fidelity Earth centered body fixed frame using IAU 2000A CIO-based theory (IERS finals2000A), requires an ITRF2000 BPC kernel
+    pub const EARTH_ITRF00: Frame = Frame::new(EARTH, ITRF00);
+    /// High fidelity Earth centered body fixed frame using IAU 2006/2000A CIO-based theory (IGN / IERS EOP 20 C04), requires an ITRF2020 BPC kernel
+    pub const EARTH_ITRF20: Frame = Frame::new(EARTH, ITRF20);
 
     /// The Earth Mean of Date frame uses the IAU2006 Precession model.
     pub const EARTH_MOD_FRAME: Frame = Frame::new_inertial(EARTH, EARTH_MOD);
@@ -668,7 +682,9 @@ mod constants_ut {
 
     #[test]
     fn icrs_orientation_name_round_trip() {
-        use crate::constants::orientations::{ICRS, J2000, id_from_orientation_name};
+        use crate::constants::orientations::{
+            ICRS, ITRF00, ITRF20, ITRF93, J2000, id_from_orientation_name,
+        };
 
         assert_eq!(id_from_orientation_name("ICRS").unwrap(), ICRS);
         assert_eq!(id_from_orientation_name("GCRF").unwrap(), ICRS);
@@ -676,5 +692,14 @@ mod constants_ut {
 
         assert_eq!(id_from_orientation_name("J2000").unwrap(), J2000);
         assert_eq!(id_from_orientation_name("EME2000").unwrap(), J2000);
+
+        assert_eq!(orientation_name_from_id(ITRF93).unwrap(), "ITRF93");
+        assert_eq!(orientation_name_from_id(ITRF00).unwrap(), "ITRF00");
+        assert_eq!(orientation_name_from_id(ITRF20).unwrap(), "ITRF20");
+        assert_eq!(id_from_orientation_name("ITRF93").unwrap(), ITRF93);
+        assert_eq!(id_from_orientation_name("ITRF00").unwrap(), ITRF00);
+        assert_eq!(id_from_orientation_name("ITRF2000").unwrap(), ITRF00);
+        assert_eq!(id_from_orientation_name("ITRF20").unwrap(), ITRF20);
+        assert_eq!(id_from_orientation_name("ITRF2020").unwrap(), ITRF20);
     }
 }
