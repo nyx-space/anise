@@ -19,7 +19,7 @@ use hifitime::Epoch;
 use snafu::prelude::*;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-pub(crate) const RCRD_LEN: usize = 1024;
+pub const RCRD_LEN: usize = 1024;
 #[allow(clippy::module_inception)]
 pub mod daf;
 pub(crate) mod data_types;
