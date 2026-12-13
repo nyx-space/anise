@@ -158,6 +158,8 @@ impl Encode for FrameUid {
 }
 
 impl<'a> Decode<'a> for FrameUid {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let ephemeris_id: NaifId = decoder.decode()?;
         let orientation_id: NaifId = decoder.decode()?;
@@ -198,16 +200,17 @@ impl FrameUid {
             frozen_epoch: None,
         }
     }
+    /// :rtype: bool
     #[getter]
     fn get_force_inertial(&self) -> bool {
         self.force_inertial
     }
-    /// :type ephemeris_id: int
+    /// :type force_inertial: bool
     #[setter]
     fn set_force_inertial(&mut self, force_inertial: bool) {
         self.force_inertial = force_inertial;
     }
-    /// :rtype: Epoch
+    /// :rtype: Epoch | None
     #[getter]
     fn get_frozen_epoch(&self) -> Option<Epoch> {
         self.frozen_epoch

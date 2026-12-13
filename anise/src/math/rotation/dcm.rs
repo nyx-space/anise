@@ -223,7 +223,7 @@ impl DCM {
             .map(|c_dot| c_dot * self.rot_mat.transpose())
     }
 
-    /// Returns the angular velocity vector in deg/s of this DCM is it has a defined rotation rate.
+    /// Returns the angular velocity vector in rad/s of this DCM is it has a defined rotation rate.
     pub fn angular_velocity_rad_s(&self) -> Option<Vector3> {
         self.skew_symmetric().map(|omega_skew_symmetric| {
             // Extract the angular velocity vector components from the skew-symmetric matrix.

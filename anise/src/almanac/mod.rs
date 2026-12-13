@@ -9,7 +9,8 @@
  */
 
 use bytes::{BufMut, Bytes, BytesMut};
-use hifitime::{Epoch, TimeScale};
+use core::sync::atomic::{AtomicUsize, Ordering};
+use hifitime::TimeScale;
 use indexmap::IndexMap;
 use log::{info, warn};
 use snafu::ResultExt;
@@ -57,6 +58,13 @@ mod embed;
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+static DEFAULT_ALIAS_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn next_default_alias(kind: &str) -> String {
+    let id = DEFAULT_ALIAS_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{kind}_{id}")
+}
+
 /// An Almanac contains all of the loaded SPICE and ANISE data. It is the context for all computations.
 ///
 /// :type path: str
@@ -79,6 +87,8 @@ pub struct Almanac {
     pub location_data: IndexMap<String, LocationDataSet>,
     /// Dataset of instruments
     pub instrument_data: IndexMap<String, InstrumentDataSet>,
+    /// Cached root ephemeris ID (typically SSB = 0), refreshed when SPK kernels change.
+    pub(crate) ephemeris_root: Option<NaifId>,
 }
 
 impl fmt::Display for Almanac {
@@ -126,15 +136,11 @@ impl Almanac {
         spacecraft_data: SpacecraftDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading spacecraft data `{alias}`");
-        if self
-            .spacecraft_data
-            .insert(alias, spacecraft_data)
-            .is_some()
-        {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("spacecraft"));
+        if self.spacecraft_data.contains_key(&alias) {
+            warn!("unloading spacecraft data `{alias}`");
         }
+        self.spacecraft_data.insert(alias, spacecraft_data);
         self
     }
 
@@ -149,11 +155,11 @@ impl Almanac {
         ep_dataset: EulerParameterDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading Euler parameter data `{alias}`");
-        if self.euler_param_data.insert(alias, ep_dataset).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("euler_param"));
+        if self.euler_param_data.contains_key(&alias) {
+            warn!("unloading Euler parameter data `{alias}`");
         }
+        self.euler_param_data.insert(alias, ep_dataset);
         self
     }
 
@@ -168,11 +174,11 @@ impl Almanac {
         loc_dataset: LocationDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading location data `{alias}`");
-        if self.location_data.insert(alias, loc_dataset).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("location"));
+        if self.location_data.contains_key(&alias) {
+            warn!("unloading location data `{alias}`");
         }
+        self.location_data.insert(alias, loc_dataset);
         self
     }
 
@@ -187,11 +193,11 @@ impl Almanac {
         dataset: InstrumentDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading instrument data `{alias}`");
-        if self.instrument_data.insert(alias, dataset).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("instrument"));
+        if self.instrument_data.contains_key(&alias) {
+            warn!("unloading instrument data `{alias}`");
         }
+        self.instrument_data.insert(alias, dataset);
         self
     }
 
@@ -547,6 +553,8 @@ impl Almanac {
         {
             self.spk_data.shift_insert(idx, new_alias, val);
         }
+
+        self.update_ephemeris_root();
 
         Ok(())
     }

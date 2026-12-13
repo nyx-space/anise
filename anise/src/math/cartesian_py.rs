@@ -302,7 +302,7 @@ impl CartesianState {
     }
 
     #[allow(clippy::type_complexity)]
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[float, float, float, float, float, float, Epoch, Frame]
     fn __getnewargs__(&self) -> Result<(f64, f64, f64, f64, f64, f64, Epoch, Frame), PyErr> {
         Ok((
             self.radius_km[0],

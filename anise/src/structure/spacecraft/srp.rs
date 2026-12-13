@@ -17,6 +17,10 @@ use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::types::{PyBytes, PyType};
 
+/// Solar radiation pressure model data for a spacecraft.
+///
+/// :type area_m2: float
+/// :type coeff_reflectivity: float, optional
 #[cfg_attr(
     feature = "python",
     pyclass(from_py_object, get_all, set_all, module = "anise.astro")
@@ -106,6 +110,8 @@ impl Encode for SRPData {
 }
 
 impl<'a> Decode<'a> for SRPData {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             area_m2: decoder.decode()?,

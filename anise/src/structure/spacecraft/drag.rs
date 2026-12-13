@@ -17,6 +17,10 @@ use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::types::{PyBytes, PyType};
 
+/// Atmospheric drag model data for a spacecraft.
+///
+/// :type area_m2: float
+/// :type coeff_drag: float, optional
 #[cfg_attr(
     feature = "python",
     pyclass(from_py_object, get_all, set_all, module = "anise.astro")
@@ -106,6 +110,8 @@ impl Encode for DragData {
 }
 
 impl<'a> Decode<'a> for DragData {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             area_m2: decoder.decode()?,

@@ -94,6 +94,10 @@ impl Frames {
     #[classattr]
     const EARTH_ITRF93: Frame = EARTH_ITRF93;
     #[classattr]
+    const EARTH_ITRF00: Frame = EARTH_ITRF00;
+    #[classattr]
+    const EARTH_ITRF20: Frame = EARTH_ITRF20;
+    #[classattr]
     const EARTH_MOD_FRAME: Frame = EARTH_MOD_FRAME;
     #[classattr]
     const EARTH_TOD_FRAME: Frame = EARTH_TOD_FRAME;
@@ -205,6 +209,10 @@ impl Orientations {
     const MOON_PA_DE440: i32 = MOON_PA_DE440;
     #[classattr]
     const ITRF93: i32 = ITRF93;
+    #[classattr]
+    const ITRF00: i32 = ITRF00;
+    #[classattr]
+    const ITRF20: i32 = ITRF20;
     #[classattr]
     const IAU_MARS: i32 = IAU_MARS;
     #[classattr]

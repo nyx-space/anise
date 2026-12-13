@@ -151,7 +151,7 @@ impl FileRecord {
 
     /// Returns whether this record was just null bytes
     pub fn is_empty(&self) -> bool {
-        self == &Self::default()
+        self.as_bytes().iter().all(|&b| b == 0)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -174,10 +174,9 @@ impl FileRecord {
         }
     }
 
-    #[cfg(test)]
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn bpc(filename: &str) -> Self {
-        let mut internal_filename = [0u8; 60];
+    pub fn bpc(filename: &str) -> Self {
+        let mut internal_filename = [b' '; 60];
         for (dest, src) in internal_filename.iter_mut().zip(filename.as_bytes()) {
             *dest = *src;
         }
@@ -191,6 +190,7 @@ impl FileRecord {
             backward: 2,
             free_addr: 0,
             endian_str: Endian::daf_endian_str(),
+            ftp_str: *b"FTPSTR:\r:\n:\r\n:\r\x00:\x81:\x10\xce:ENDFTP",
             ..Default::default()
         }
     }

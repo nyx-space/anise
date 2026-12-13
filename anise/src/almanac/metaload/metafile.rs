@@ -355,12 +355,12 @@ impl MetaFile {
         self.uri = uri;
         Ok(())
     }
-    /// :rtype: int
+    /// :rtype: int | None
     #[getter]
     fn get_crc32(&self) -> PyResult<Option<u32>> {
         Ok(self.crc32)
     }
-    /// :type crc32: int
+    /// :type crc32: int | None
     #[setter]
     fn set_crc32(&mut self, crc32: Option<u32>) -> PyResult<()> {
         self.crc32 = crc32;

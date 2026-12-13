@@ -60,8 +60,8 @@ pub enum EphemerisError {
     #[snafu(display("when {action} caused {source}"))]
     SPK {
         action: &'static str,
-        #[snafu(backtrace)]
-        source: DAFError,
+        #[snafu(source(from(DAFError, Box::new)))]
+        source: Box<DAFError>,
     },
     #[snafu(display("when {action} for ephemeris {source}"))]
     EphemerisPhysics {

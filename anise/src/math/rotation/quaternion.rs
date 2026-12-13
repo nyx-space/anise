@@ -248,16 +248,19 @@ impl EulerParameter {
         self.uvec_angle_rad()
     }
 
-    /// Returns the principal line of rotation (a unit vector) and the angle of rotation in radians
+    /// Returns the principal line of rotation (a unit vector) and the angle of rotation in radians in `[0, 2*PI]`.
+    /// Call `short()` first if the shortest-arc angle in `[0, PI]` is desired.
     pub fn uvec_angle_rad(&self) -> (Vector3, f64) {
-        let half_angle_rad = self.w.acos();
-        if half_angle_rad.abs() < EPSILON {
-            // Prevent divisions by (near) zero
+        let vec = Vector3::new(self.x, self.y, self.z);
+        let vec_norm = vec.norm();
+        // Use atan2(vec_norm, w) rather than w.acos() so sub-milliarcsecond rotations
+        // (where w = cos(theta/2) rounds to 1.0 in f64) preserve full 64-bit precision.
+        let half_angle_rad = vec_norm.atan2(self.w);
+        if vec_norm <= f64::MIN_POSITIVE {
+            // Prevent divisions by zero (covers exact identity and exact 2*PI with zero vector part)
             (Vector3::zeros(), 2.0 * half_angle_rad)
         } else {
-            let prv = Vector3::new(self.x, self.y, self.z) / half_angle_rad.sin();
-
-            (prv / prv.norm(), 2.0 * half_angle_rad)
+            (vec / vec_norm, 2.0 * half_angle_rad)
         }
     }
 
@@ -433,6 +436,8 @@ impl Default for EulerParameter {
 }
 
 impl<'a> Decode<'a> for EulerParameter {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let from = decoder.decode()?;
         let to = decoder.decode()?;
@@ -498,7 +503,7 @@ mod ut_quaternion {
     };
 
     use super::{EPSILON, EulerParameter, Quaternion, Vector3};
-    use core::f64::consts::{FRAC_PI_2, PI};
+    use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
     #[test]
     fn test_quat_frames() {
@@ -597,6 +602,33 @@ mod ut_quaternion {
 
         // With zero angular velocity, the derivative should be zero
         assert!(derivative.is_zero());
+    }
+
+    #[test]
+    fn test_uvec_angle_sub_milliarcsecond_and_full_range() {
+        // Sub-milliarcsecond rotation (~0.35 mas = 1.7e-9 rad), where cos(theta/2) rounds to 1.0 in f64.
+        let tiny_rad = 1.7e-9_f64;
+        let dcm_tiny = DCM::r3(tiny_rad, 0, 1);
+        let q_tiny = Quaternion::from(dcm_tiny);
+        let (uvec, angle_rad) = q_tiny.uvec_angle_rad();
+        assert!(
+            (angle_rad - tiny_rad).abs() < 1e-15,
+            "got {angle_rad:e}, expected {tiny_rad:e}"
+        );
+        assert!((uvec - Vector3::new(0.0, 0.0, 1.0)).norm() < 1e-12);
+        let prv = q_tiny.prv();
+        assert!((prv - Vector3::new(0.0, 0.0, tiny_rad)).norm() < 1e-15);
+
+        // Preserve [0, 2*PI] range when w < 0; calling short() yields the [0, PI] shortest arc.
+        let long_rad = 1.5 * PI; // 270 deg -> w = cos(135 deg) < 0
+        let q_long = Quaternion::about_z(long_rad, 0, 1);
+        assert!(q_long.w < 0.0);
+        let (uvec_long, angle_long) = q_long.uvec_angle_rad();
+        assert!((angle_long - long_rad).abs() < 1e-12);
+        assert!((uvec_long - Vector3::new(0.0, 0.0, 1.0)).norm() < 1e-12);
+
+        let (_uvec_short, angle_short) = q_long.short().uvec_angle_rad();
+        assert!((angle_short - (TAU - long_rad)).abs() < 1e-12);
     }
 
     #[test]

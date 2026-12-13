@@ -246,18 +246,34 @@ To run the development version of ANISE in a Jupyter Notebook, install ipykernel
 
 ### Generating the pyi type hints
 
-Type hints are extremely useful for Python users. Building them is a bit of manual work.
+Type hints are generated directly from the compiled Python extension via `generate_stubs.py`. The generator is strict and raises an error (rather than falling back to `Any`) if any exposed parameter, attribute, or return type is missing or unmapped.
 
-1.  `maturin develop` to build the latest library
-2.  `python generate_stubs.py anise anise.pyi` builds the top level type hints
-3.  Repeat for all submodules: `utils`, `time`, `astro`, `astro.constants`, `rotation`, `analysis` writing to a new file each time:
-    1.  `python generate_stubs.py anise.astro anise.astro.pyi`
-    2.  `python generate_stubs.py anise.time anise.time.pyi`
-    3.  `python generate_stubs.py anise.constants anise.constants.pyi`
-    4.  `python generate_stubs.py anise.utils anise.utils.pyi`
-    5.  `python generate_stubs.py anise.rotation anise.rotation.pyi`
-    6.  `python generate_stubs.py anise.analysis anise.analysis.pyi`
-4.  Final, concat all of these new files back to `anise.pyi` since that's the only one used by `maturin`.
+From the `anise-py` directory with the virtual environment activated (e.g., `source .venv/bin/activate`):
+
+1. Build and install the latest bindings:
+
+   ```bash
+   maturin develop
+   ```
+
+2. Regenerate and format all `.pyi` stub files:
+
+   ```bash
+   python generate_stubs.py anise anise/__init__.pyi --ruff
+   python generate_stubs.py anise.astro anise/astro.pyi --ruff
+   python generate_stubs.py anise.time anise/time.pyi --ruff
+   python generate_stubs.py anise.constants anise/constants.pyi --ruff
+   python generate_stubs.py anise.utils anise/utils.pyi --ruff
+   python generate_stubs.py anise.rotation anise/rotation.pyi --ruff
+   python generate_stubs.py anise.analysis anise/analysis.pyi --ruff
+   python generate_stubs.py anise.instrument anise/instrument.pyi --ruff
+   ```
+
+3. Verify the generated stubs with `mypy`:
+
+   ```bash
+   python -m mypy anise/ --ignore-missing-imports
+   ```
 
 ## Citation
 

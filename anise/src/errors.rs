@@ -55,7 +55,8 @@ pub enum AlmanacError {
     #[snafu(display("{source} encountered when {action}"))]
     TLDataSet {
         action: &'static str,
-        source: DataSetError,
+        #[snafu(source(from(DataSetError, Box::new)))]
+        source: Box<DataSetError>,
     },
     #[snafu(display("{err}"))]
     GenericError { err: String },
@@ -63,8 +64,9 @@ pub enum AlmanacError {
     #[snafu(display("processing file #{fno} ({file:?}) caused an error: {source}"))]
     Meta {
         fno: usize,
-        file: Option<MetaFile>,
-        source: MetaAlmanacError,
+        file: Option<Box<MetaFile>>,
+        #[snafu(source(from(MetaAlmanacError, Box::new)))]
+        source: Box<MetaAlmanacError>,
     },
     #[cfg(feature = "python")]
     PythonInternal { err: String },

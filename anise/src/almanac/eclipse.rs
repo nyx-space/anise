@@ -289,7 +289,7 @@ impl Almanac {
     /// :type ab_corr: Aberration, optional
     /// :rtype: Duration
     pub fn ltan(&self, orbit: Orbit, ab_corr: Option<Aberration>) -> AlmanacResult<Duration> {
-        let sun_state = self.state_of(SUN, orbit.frame, orbit.epoch, ab_corr)?;
+        let sun_state = self.position_of(SUN, orbit.frame, orbit.epoch, ab_corr)?;
         let ra_sun_deg = sun_state.right_ascension_deg();
         let raan_orbit_deg = orbit.raan_deg().map_err(|e| AlmanacError::GenericError {
             err: format!("{e}"),
@@ -352,7 +352,7 @@ impl Almanac {
             .unwrap_or(1.0);
         // Compute the longitude in degrees of the state
         let long_deg = state_body_fixed.longitude_deg();
-        let sun_state = self.state_of(
+        let sun_state = self.position_of(
             SUN,
             observer_frame,
             state_body_fixed.epoch,

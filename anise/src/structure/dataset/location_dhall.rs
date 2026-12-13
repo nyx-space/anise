@@ -50,22 +50,22 @@ impl LocationDhallSetEntry {
         Self { id, alias, value }
     }
 
-    /// :rtype: int
+    /// :rtype: int | None
     #[getter]
     fn get_id(&self) -> Option<NaifId> {
         self.id
     }
-    /// :type id: int
+    /// :type id: int | None
     #[setter]
     fn set_id(&mut self, id: Option<NaifId>) {
         self.id = id;
     }
-    /// :rtype: str
+    /// :rtype: str | None
     #[getter]
     fn get_alias(&self) -> Option<String> {
         self.alias.clone()
     }
-    /// :type alias: str
+    /// :type alias: str | None
     #[setter]
     fn set_alias(&mut self, alias: Option<String>) {
         self.alias = alias;
@@ -83,7 +83,7 @@ impl LocationDhallSetEntry {
 }
 /// A Dhall-serializable Location DataSet that serves as an optional intermediate to the LocationDataSet kernels.
 ///
-/// :type data: list
+/// :type data: list[LocationDhallSetEntry]
 #[derive(Clone, Debug, StaticType, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise"))]
@@ -148,12 +148,12 @@ impl LocationDhallSet {
         Self { data }
     }
 
-    /// :rtype: list
+    /// :rtype: list[LocationDhallSetEntry]
     #[getter]
     fn get_data(&self) -> Vec<LocationDhallSetEntry> {
         self.data.clone()
     }
-    /// :type data: list
+    /// :type data: list[LocationDhallSetEntry]
     #[setter]
     fn set_data(&mut self, data: Vec<LocationDhallSetEntry>) {
         self.data = data;
