@@ -15,7 +15,7 @@ use super::{InterpolationError, MAX_SAMPLES};
 
 /// Evaluates the 3D Hermite interpolating polynomial for interleaved `[x, y, z, vx, vy, vz]`
 /// state records in a single Neville pass, sharing abscissa differences across all three axes.
-pub(crate) fn hermite_eval_state<const COMPUTE_DERIV: bool>(
+pub fn hermite_eval_state<const COMPUTE_DERIV: bool>(
     xs: &[f64],
     states: &[f64],
     x_eval: f64,
