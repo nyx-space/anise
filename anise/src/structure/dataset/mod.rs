@@ -614,22 +614,27 @@ mod dataset_ut {
         repr.push(SpacecraftData::default(), Some(-20), Some("spacecraft"))
             .unwrap();
 
-        let (mut bytes_meta, bytes) = repr.build_data_seq().unwrap();
-        bytes_meta[1] = bytes.as_bytes().len() as u32 + 1;
+        let (_, bytes) = repr.build_data_seq().unwrap();
+        let len = bytes.as_bytes().len() as u32;
 
-        let mut buf = vec![];
-        repr.metadata.encode_to_vec(&mut buf).unwrap();
-        repr.lut.encode_to_vec(&mut buf).unwrap();
-        repr.data_checksum.encode_to_vec(&mut buf).unwrap();
-        bytes_meta.encode_to_vec(&mut buf).unwrap();
-        bytes.encode_to_vec(&mut buf).unwrap();
+        // One item, with its length either missing or one byte too large.
+        for (meta, expected, actual) in [(vec![1], 2, 1), (vec![1, len + 1], len + 1, len)] {
+            let mut buf = vec![];
+            repr.metadata.encode_to_vec(&mut buf).unwrap();
+            repr.lut.encode_to_vec(&mut buf).unwrap();
+            repr.data_checksum.encode_to_vec(&mut buf).unwrap();
+            meta.encode_to_vec(&mut buf).unwrap();
+            bytes.encode_to_vec(&mut buf).unwrap();
 
-        let decoded = DataSet::<SpacecraftData>::from_der(&buf);
-
-        assert!(
-            decoded.is_err(),
-            "malformed embedded data lengths must be rejected without panicking"
-        );
+            let err = SpacecraftDataSet::from_der(&buf).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                der::ErrorKind::Incomplete {
+                    expected_len: der::Length::new(expected),
+                    actual_len: der::Length::new(actual),
+                }
+            );
+        }
     }
 
     #[test]
