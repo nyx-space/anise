@@ -66,7 +66,7 @@ impl Almanac {
     ) -> AlmanacResult<Self> {
         metafile.process(autodelete).context(MetaSnafu {
             fno: 0_usize,
-            file: metafile.clone(),
+            file: Box::new(metafile.clone()),
         })?;
         self.load(&metafile.uri)
     }

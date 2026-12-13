@@ -403,11 +403,7 @@ impl<'a> Decode<'a> for PlanetaryData {
             prime_meridian,
             long_axis,
             num_nut_prec_angles: decoder.decode()?,
-            nut_prec_angles: Vec::<PhaseAngle<0>>::decode(decoder)?
-                .try_into()
-                .map_err(|_| der::ErrorKind::Length {
-                    tag: der::Tag::Sequence,
-                })?,
+            nut_prec_angles: decoder.decode()?,
         })
     }
 }

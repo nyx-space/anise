@@ -47,6 +47,8 @@ pub struct GenericDAF<R: NAIFSummaryRecord, B: MutKind> {
     pub crc32: Option<u32>,
     /// Index of the NAIF ID to its summary record only if all of the summaries for this ID are chronologically ordered. Enables binary search for that ID.
     pub index: HashMap<i32, Vec<(R, Option<usize>, usize)>>,
+    /// True when every non-empty summary ID in the DAF is chronologically ordered and present in `index`.
+    pub(crate) index_complete: bool,
 }
 
 /// Reads and parses the file record from the DAF bytes.
@@ -168,7 +170,7 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
     }
 
     /// Parses and returns a slice of the data summaries, starting at the provided idx (1-index!) or at the file record's forward index if no index provided.
-    /// The summaries are located in the same record as the DAF summary.
+    /// The summaries are located in the same record as the DAF summary. This function will check that each summary is valid.
     pub fn data_summaries(&self, idx: Option<usize>) -> Result<&[R], DAFError> {
         if self.file_record()?.is_empty() {
             return Err(DAFError::FileRecord {
@@ -346,6 +348,13 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
                     })
                 }
             }
+        } else if self.index_complete {
+            // Skip the slow looping if we know all of the summaries were ordered.
+            Err(DAFError::InterpolationDataErrorFromId {
+                kind: R::NAME,
+                id,
+                epoch: Epoch::from_et_seconds(epoch_et_s),
+            })
         } else {
             // NOTE: We iterate through the whole summary because a specific NAIF ID may be repeated in the summary for different valid epochs
             // so we can't just call `summary_from_id`.
@@ -416,8 +425,17 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
                     kind: S::DATASET_NAME,
                 })?;
 
+        self.data_from_summary(this_summary, idx)
+    }
+
+    /// Retrieves the data associated with an already-resolved summary record without re-reading the summary block.
+    pub(crate) fn data_from_summary<'a, S: NAIFDataSet<'a>>(
+        &'a self,
+        this_summary: &R,
+        idx: usize,
+    ) -> Result<S, DAFError> {
         // Grab the data in native endianness
-        if self.file_record()?.is_empty() || this_summary.is_empty() {
+        if self.file_record.is_empty() || this_summary.is_empty() {
             return Err(DAFError::FileRecord {
                 kind: R::NAME,
                 source: FileRecordError::EmptyRecord,
@@ -638,6 +656,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
             bytes,
             crc32: None,
             index: HashMap::new(),
+            index_complete: false,
         };
         // Ensure tha twe can parse the first name record.
         me.name_record(None)?;
@@ -693,6 +712,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
         }
 
         me.index = index;
+        me.index_complete = unsorted.is_empty();
 
         Ok(me)
     }
@@ -759,6 +779,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
             file_record: self.file_record,
             crc32: self.crc32,
             index: self.index,
+            index_complete: false,
         }
     }
 }

@@ -7,7 +7,7 @@
  *
  * Documentation: https://nyxspace.com/
  */
-use super::Almanac;
+use super::{Almanac, next_default_alias};
 use crate::{
     NaifId,
     prelude::{Frame, FrameUid},
@@ -16,7 +16,6 @@ use crate::{
         planetocentric::PlanetaryData,
     },
 };
-use hifitime::Epoch;
 use log::warn;
 use snafu::prelude::*;
 use tabled::{Table, Tabled, settings::Style};
@@ -112,13 +111,11 @@ impl Almanac {
         planetary_data: PlanetaryDataSet,
         alias: Option<String>,
     ) -> Self {
-        // For lifetime reasons, we format the message using a ref first.
-        // This message is only displayed if there was something with that name before.
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading planetary data `{alias}`");
-        if self.planetary_data.insert(alias, planetary_data).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("planetary"));
+        if self.planetary_data.contains_key(&alias) {
+            warn!("unloading planetary data `{alias}`");
         }
+        self.planetary_data.insert(alias, planetary_data);
         self
     }
 }

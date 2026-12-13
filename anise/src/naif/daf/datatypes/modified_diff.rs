@@ -53,7 +53,6 @@ impl fmt::Display for ModifiedDiffType1<'_> {
 
 /// SPK Type 1 is UNDOCUMENTED, so this implementation is a reverse engineering of the original CSPICE code in spke01.c
 impl<'a> NAIFDataSet<'a> for ModifiedDiffType1<'a> {
-    type StateKind = (Vector3, Vector3);
     type RecordKind = ModifiedDiffRecord<'a>;
     const DATASET_NAME: &'static str = "Modified Differences Type 1";
 
@@ -105,11 +104,12 @@ impl<'a> NAIFDataSet<'a> for ModifiedDiffType1<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
-    ) -> Result<Self::StateKind, InterpolationError> {
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         let rcrd_idx = record_index(self.epoch_data, summary, epoch_et_s)?;
         let record = self.nth_record(rcrd_idx).context(InterpDecodingSnafu)?;
         record.check_orders_and_nodes()?;
-        Ok(record.to_pos_vel(epoch_et_s))
+        Ok(record.to_pos_vel(epoch_et_s, compute_derivative))
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -150,7 +150,6 @@ impl fmt::Display for ModifiedDiffType21<'_> {
 
 /// SPK Type 21 is Type 1 with a per-segment difference line dimension (MAXDIM), cf. spke21.c
 impl<'a> NAIFDataSet<'a> for ModifiedDiffType21<'a> {
-    type StateKind = (Vector3, Vector3);
     type RecordKind = ModifiedDiffRecord<'a>;
     const DATASET_NAME: &'static str = "Extended Modified Differences Type 21";
 
@@ -217,11 +216,12 @@ impl<'a> NAIFDataSet<'a> for ModifiedDiffType21<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
-    ) -> Result<Self::StateKind, InterpolationError> {
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         let rcrd_idx = record_index(self.epoch_data, summary, epoch_et_s)?;
         let record = self.nth_record(rcrd_idx).context(InterpDecodingSnafu)?;
         record.check_orders_and_nodes()?;
-        Ok(record.to_pos_vel(epoch_et_s))
+        Ok(record.to_pos_vel(epoch_et_s, compute_derivative))
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -395,7 +395,7 @@ impl<'a> ModifiedDiffRecord<'a> {
         Ok(())
     }
 
-    pub fn to_pos_vel(&self, epoch_et_s: f64) -> (Vector3, Vector3) {
+    pub(crate) fn to_pos_vel(self, epoch_et_s: f64, compute_velocity: bool) -> (Vector3, Vector3) {
         let maxdim = self.nodes.len();
 
         //  Set up for the computation of the various differences.
@@ -468,23 +468,25 @@ impl<'a> ModifiedDiffRecord<'a> {
         ks -= 1;
 
         // 6. Perform velocity interpolation.
-        for i in 0..3 {
-            let component_order = self.kq[i] as usize;
-            let mut poly_sum_vel = 0.0;
+        if compute_velocity {
+            for i in 0..3 {
+                let component_order = self.kq[i] as usize;
+                let mut poly_sum_vel = 0.0;
 
-            for j in 0..component_order {
-                // The index into the flat dt block is the same as for position.
-                let dt_idx = i * maxdim + j;
-                poly_sum_vel += self.mod_diff_array[dt_idx] * w[j + ks];
+                for j in 0..component_order {
+                    // The index into the flat dt block is the same as for position.
+                    let dt_idx = i * maxdim + j;
+                    poly_sum_vel += self.mod_diff_array[dt_idx] * w[j + ks];
+                }
+
+                let refvel = match i {
+                    0 => self.ref_vx_km_s,
+                    1 => self.ref_vy_km_s,
+                    2 => self.ref_vz_km_s,
+                    _ => unreachable!(),
+                };
+                vel_km_s[i] = refvel + delta * poly_sum_vel;
             }
-
-            let refvel = match i {
-                0 => self.ref_vx_km_s,
-                1 => self.ref_vy_km_s,
-                2 => self.ref_vz_km_s,
-                _ => unreachable!(),
-            };
-            vel_km_s[i] = refvel + delta * poly_sum_vel;
         }
 
         (pos_km, vel_km_s)
@@ -534,9 +536,7 @@ mod ut_spk1 {
 
         let almanac = Almanac::default().load("../data/mro.bsp").unwrap();
 
-        let state = almanac
-            .translate_to_parent(Frame::from_ephem_icrs(-74), epoch)
-            .unwrap();
+        let state = almanac.state_to_parent(-74, epoch).unwrap();
 
         let expct_radius_km = Vector3::new(
             1.844_061_319_966_917_4e3,
@@ -561,11 +561,7 @@ mod ut_spk1 {
         let almanac = Almanac::default().load("../data/mro.bsp").unwrap();
         let epoch = Epoch::from_et_seconds(812411100.0);
 
-        assert!(
-            almanac
-                .translate_to_parent(Frame::from_ephem_icrs(-74), epoch)
-                .is_ok()
-        );
+        assert!(almanac.state_to_parent(-74, epoch).is_ok());
     }
 
     /// A crafted Type 1 segment whose kqmax1 / kq orders exceed the work-buffer sizes must be
@@ -598,14 +594,14 @@ mod ut_spk1 {
         let oversized_kqmax1 = build(100.0, 1.0);
         let set = ModifiedDiffType1::from_f64_slice(&oversized_kqmax1).unwrap();
         assert!(matches!(
-            set.evaluate(0.0, &summary),
+            set.evaluate(0.0, &summary, true),
             Err(InterpolationError::CorruptedData { .. })
         ));
 
         let oversized_kq = build(2.0, 100.0);
         let set = ModifiedDiffType1::from_f64_slice(&oversized_kq).unwrap();
         assert!(matches!(
-            set.evaluate(0.0, &summary),
+            set.evaluate(0.0, &summary, true),
             Err(InterpolationError::CorruptedData { .. })
         ));
     }
@@ -640,12 +636,12 @@ mod ut_spk1 {
         // A zero first node is divided by in the recurrence, so it must be rejected.
         let zero_node = build(0.0);
         let set = ModifiedDiffType1::from_f64_slice(&zero_node).unwrap();
-        assert!(set.evaluate(0.0, &summary).is_err());
+        assert!(set.evaluate(0.0, &summary, false).is_err());
 
         // A non-zero node evaluates without error.
         let valid = build(1.0);
         let set = ModifiedDiffType1::from_f64_slice(&valid).unwrap();
-        assert!(set.evaluate(0.0, &summary).is_ok());
+        assert!(set.evaluate(0.0, &summary, false).is_ok());
     }
 }
 
@@ -689,6 +685,9 @@ mod ut_spk21 {
         slice[113] = 1.0; // num_records
 
         let set = ModifiedDiffType21::from_f64_slice(&slice).unwrap();
-        assert!(set.evaluate(0.0, &SPKSummaryRecord::default()).is_ok());
+        assert!(
+            set.evaluate(0.0, &SPKSummaryRecord::default(), true)
+                .is_ok()
+        );
     }
 }

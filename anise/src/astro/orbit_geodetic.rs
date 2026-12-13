@@ -320,7 +320,7 @@ impl CartesianState {
     /// # Algorithm
     /// This uses the Heikkinen procedure, which is not iterative. The results match Vallado and GMAT.
     ///
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[float, float, float]
     pub fn latlongalt(&self) -> PhysicsResult<(f64, f64, f64)> {
         let a_km = self.frame.mean_equatorial_radius_km()?;
         let b_km = self

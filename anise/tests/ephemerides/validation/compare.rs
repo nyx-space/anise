@@ -221,7 +221,12 @@ impl CompareEphem {
             }
 
             for epoch in time_it {
-                let data = match ctx.translate(*from_frame, *to_frame, epoch, self.aberration) {
+                let data = match ctx.state_of(
+                    from_frame.ephemeris_id,
+                    *to_frame,
+                    epoch,
+                    self.aberration,
+                ) {
                     Ok(state) => {
                         // Find the SPICE names
                         let targ =

@@ -224,9 +224,6 @@ def test_state_transformation():
     for fname in [
         "transform",
         "transform_to",
-        "translate",
-        "translate_to",
-        "translate_geometric",
         "spk_ezr",
         "state_of",
         "solar_eclipsing",
@@ -236,7 +233,7 @@ def test_state_transformation():
         "spk_domains",
         "spk_summaries",
     ]:
-        assert hasattr(almanac, fname)
+        assert hasattr(almanac, fname), fname
 
     # Test the parallel function calls
     start = Epoch("2021-10-29 12:34:56 TDB")

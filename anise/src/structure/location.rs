@@ -34,7 +34,7 @@ use super::dataset::DataSetT;
 /// :type longitude_deg: float
 /// :type height_km: float
 /// :type frame: FrameUid
-/// :type terrain_mask: list
+/// :type terrain_mask: list[TerrainMask]
 /// :type terrain_mask_ignored: bool
 ///
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -181,12 +181,12 @@ impl Location {
     fn set_height_km(&mut self, height_km: f64) {
         self.height_km = height_km;
     }
-    /// :rtype: list
+    /// :rtype: list[TerrainMask]
     #[getter]
     fn get_terrain_mask(&self) -> Vec<TerrainMask> {
         self.terrain_mask.clone()
     }
-    /// :type terrain_mask: list
+    /// :type terrain_mask: list[TerrainMask]
     #[setter]
     fn set_terrain_mask(&mut self, terrain_mask: Vec<TerrainMask>) {
         self.terrain_mask = terrain_mask;
@@ -253,7 +253,7 @@ impl TerrainMask {
     /// Creates a flat terrain mask with the provided elevation mask in degrees
     ///
     /// :type elevation_mask_deg: float
-    /// :rtype: list
+    /// :rtype: list[TerrainMask]
     #[cfg(feature = "python")]
     #[classmethod]
     #[pyo3(name = "from_flat_terrain")]

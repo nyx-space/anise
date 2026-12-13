@@ -11,7 +11,8 @@
 use std::mem::size_of_val;
 
 use anise::{
-    constants::frames::{EARTH_ITRF93, EARTH_MOON_BARYCENTER_ICRS, MOON_ICRS},
+    constants::celestial_objects::MOON,
+    constants::frames::{EARTH_ITRF93, EARTH_MOON_BARYCENTER_ICRS},
     math::rotation::Quaternion,
     naif::{
         Endian,
@@ -258,7 +259,7 @@ fn test_spk_truncate_cheby() {
     let almanac = Almanac::default().with_spk(reloaded);
     let query_epoch = new_start + Unit::Day * 1;
     let state = almanac
-        .translate_geometric(MOON_ICRS, EARTH_MOON_BARYCENTER_ICRS, query_epoch)
+        .state_of(MOON, EARTH_MOON_BARYCENTER_ICRS, query_epoch, None)
         .unwrap();
     assert!(
         state.radius_km.norm() > 0.0,
