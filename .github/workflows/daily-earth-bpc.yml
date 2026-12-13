@@ -95,7 +95,7 @@ jobs:
             crc_hex=$(awk '{print $1}' "dist/pck/crc32/${fname}.txt")
             crc_dec=$((16#${crc_hex}))
             echo "Verifying ${fname} (CRC32 0x${crc_hex} / ${crc_dec})..."
-            ./target/release/anise-cli check "$bpc" --crc32-checksum "$crc_dec"
+            ./target/release/anise-cli check "$bpc" "$crc_dec"
             ./target/release/anise-cli inspect "$bpc"
           done
 
