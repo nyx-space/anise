@@ -1,0 +1,27 @@
+[package]
+name = "anise-eop"
+version = { workspace = true }
+authors = { workspace = true }
+edition = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+description = "Dedicated CLI to build high-precision ITRF2000 and ITRF2020 Earth BPC kernels from IERS and IGN EOP files"
+
+[dependencies]
+anise = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+crc32fast = { workspace = true }
+hifitime = { workspace = true }
+log = { workspace = true }
+nalgebra = { workspace = true }
+pretty_env_logger = { workspace = true }
+rayon = { workspace = true }
+sha2 = "0.10"
+snafu = { workspace = true }
+sofars = "0.6.1"
+zerocopy = { workspace = true }
+
+[[bin]]
+name = "anise-eop"
+path = "src/main.rs"

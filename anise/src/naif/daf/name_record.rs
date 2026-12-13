@@ -33,6 +33,13 @@ impl Default for NameRecord {
 impl NAIFRecord for NameRecord {}
 
 impl NameRecord {
+    /// Returns a blank-padded (ASCII space) DAF name record.
+    pub const fn blank() -> Self {
+        Self {
+            raw_names: [b' '; RCRD_LEN],
+        }
+    }
+
     /// Returns the maximum number of names in this record given the provided summary size.
     ///
     /// Note that we don't actually use `&self` here, but it's just easier to call.
