@@ -341,9 +341,11 @@ fn gh282_deep_impact_type8() {
         ),
     ];
     for (et, position, velocity) in reference {
-        let state = almanac
-            .state_of(-140, center, Epoch::from_et_seconds(et), None)
-            .unwrap();
+        let epoch = Epoch::from_et_seconds(et);
+        let state = almanac.state_of(-140, center, epoch, None).unwrap();
+        let pos = almanac.position_of(-140, center, epoch, None).unwrap();
+        assert_eq!(pos.radius_km, state.radius_km);
+        assert_eq!(pos.velocity_km_s.norm(), 0.0);
         let expected = position.into_iter().chain(velocity);
         for (&actual, expected) in state.to_cartesian_pos_vel().iter().zip(expected) {
             assert!(

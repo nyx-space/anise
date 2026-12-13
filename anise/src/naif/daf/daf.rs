@@ -937,26 +937,60 @@ mod daf_ut {
 
     #[test]
     fn gh282_foreign_file_crc32() {
-        let path = if cfg!(target_endian = "little") {
-            "../data/gmat-hermite-big-endian.bsp"
-        } else {
-            "../data/gmat-hermite.bsp"
-        };
-        let bytes = bytes::Bytes::from(std::fs::read(path).unwrap());
-        let file_crc = crc32fast::hash(&bytes);
-        let checked = SPK::check_then_parse(bytes.clone(), file_crc).unwrap();
-        assert_ne!(checked.crc32(), file_crc);
-        assert!(matches!(
-            SPK::check_then_parse(bytes, checked.crc32()),
-            Err(DAFError::DAFIntegrity {
-                source: IntegrityError::ChecksumInvalid { .. }
-            })
-        ));
+        use crate::naif::{BPC, Endian, daf::convert_daf_endianness};
 
-        checked.scrub().unwrap();
-        let mut changed = checked.to_mutable();
-        changed.bytes[0] ^= 1;
-        assert!(changed.scrub().is_err());
+        let native = BPC::load("../data/earth_2025_250826_2125_predict.bpc").unwrap();
+        for order in [Endian::Little, Endian::Big] {
+            let bytes = bytes::Bytes::from(convert_daf_endianness(&native.bytes, order).unwrap());
+            let file_crc = crc32fast::hash(&bytes);
+            if order != Endian::u64_native() {
+                assert!(matches!(
+                    BPC::check_then_parse(bytes.clone(), native.crc32()),
+                    Err(DAFError::DAFIntegrity {
+                        source: IntegrityError::ChecksumInvalid { .. }
+                    })
+                ));
+            }
+            let checked = BPC::check_then_parse(bytes, file_crc).unwrap();
+            assert!(checked.bytes == native.bytes);
+            checked.scrub().unwrap();
+
+            let mut changed = checked.to_mutable();
+            changed.bytes[0] ^= 1;
+            assert!(changed.scrub().is_err());
+        }
+    }
+
+    #[test]
+    fn reject_invalid_daf_layouts() {
+        use crate::naif::{Endian, daf::convert_daf_endianness};
+        use zerocopy::IntoBytes;
+
+        let spk = SPK::load("../data/gmat-hermite.bsp").unwrap();
+        let first = f64::from(spk.file_record.forward);
+        let summary = (spk.file_record.fwrd_idx() - 1) * super::RCRD_LEN;
+        let wrong_last = spk.file_record.backward + 1;
+        let start = summary + 56; // First segment's start address.
+        assert!(convert_daf_endianness(&spk.bytes[..512], Endian::Big).is_err());
+
+        // Change one field at a time in an otherwise valid SPK.
+        for (offset, value) in [
+            (8, 3u32.as_bytes()),              // Wrong number of doubles
+            (76, 0u32.as_bytes()),             // Missing first summary
+            (80, wrong_last.as_bytes()),       // Wrong last summary
+            (summary, first.as_bytes()),       // Circular chain
+            (summary + 8, first.as_bytes()),   // Previous record on the first summary
+            (summary + 16, 0.5f64.as_bytes()), // Fractional count
+            (start, 0u32.as_bytes()),          // Addresses begin at one
+            (start, 1u32.as_bytes()),          // Overlaps the file record
+        ] {
+            let mut bytes = spk.bytes.to_vec();
+            bytes[offset..offset + value.len()].copy_from_slice(value);
+            assert!(
+                convert_daf_endianness(&bytes, Endian::Big).is_err(),
+                "offset {offset}"
+            );
+        }
     }
 
     #[test]

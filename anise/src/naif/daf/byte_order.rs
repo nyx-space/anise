@@ -1,7 +1,7 @@
 //! IEEE DAF byte-order conversion. Character records and unused bytes are retained.
 //! See NAIF's DAF Required Reading, "DAF Organization".
 
-use super::{DAFError, FileRecord, FileRecordSnafu, NAIFRecord, RCRD_LEN};
+use super::{DAFError, FileRecord, FileRecordSnafu, RCRD_LEN};
 use crate::naif::Endian;
 use snafu::ResultExt;
 use std::collections::HashSet;
@@ -42,11 +42,8 @@ fn pointer(bytes: &[u8], offset: usize, endian: Endian, limit: usize) -> Result<
 /// Convert a DAF/SPK or DAF/PCK to the requested IEEE byte order.
 /// Only numerical words are swapped; character records and padding are preserved.
 pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, DAFError> {
-    let header = bytes.get(..FileRecord::SIZE).ok_or(DAFError::ByteOrder {
+    let (record, _) = FileRecord::read_from_prefix(bytes).map_err(|_| DAFError::ByteOrder {
         reason: "truncated file record",
-    })?;
-    let record = FileRecord::read_from_bytes(header).map_err(|_| DAFError::ByteOrder {
-        reason: "invalid file record",
     })?;
     let source = record
         .byte_order()
@@ -54,16 +51,9 @@ pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, D
     let kind = record
         .identification()
         .context(FileRecordSnafu { kind: "DAF" })?;
-    let ni = match kind {
-        "SPK" => 6,
-        "PCK" => 5,
-        _ => {
-            return Err(DAFError::ByteOrder {
-                reason: "unsupported DAF type",
-            });
-        }
-    };
-    if uint(bytes, 8, source)? != 2 || uint(bytes, 12, source)? != ni {
+    let nd = uint(bytes, 8, source)?;
+    let ni = uint(bytes, 12, source)?;
+    if !matches!((kind, nd, ni), ("SPK", 2, 6) | ("PCK", 2, 5)) {
         return Err(DAFError::ByteOrder {
             reason: "unsupported summary dimensions",
         });
@@ -84,7 +74,7 @@ pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, D
         });
     }
 
-    let summary_size = 8 * (2 + ni.div_ceil(2));
+    let summary_size = 8 * (nd + ni.div_ceil(2));
     let mut summaries = Vec::new();
     let mut arrays = Vec::new();
     let mut regions = vec![(0, (first - 1) * RCRD_LEN)];
