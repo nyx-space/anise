@@ -49,11 +49,9 @@ impl fmt::Display for LagrangeSetType8<'_> {
     }
 }
 
-impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
-    type RecordKind = PositionVelocityRecord;
-    const DATASET_NAME: &'static str = "Lagrange Type 8";
-
-    fn from_f64_slice(slice: &'a [f64]) -> Result<Self, DecodingError> {
+impl<'a> LagrangeSetType8<'a> {
+    // Keep the file's sampling interval, which can contain fractional nanoseconds.
+    pub(crate) fn decode(slice: &'a [f64]) -> Result<(Self, f64, f64), DecodingError> {
         ensure!(
             slice.len() >= 5,
             TooFewDoublesSnafu {
@@ -117,37 +115,28 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             }
         );
 
-        Ok(Self {
+        let data = Self {
             first_state_epoch,
             step_size,
             degree,
             num_records,
             record_data,
-        })
+        };
+        Ok((data, seconds_since_j2000, step_size_s))
     }
 
-    fn nth_record(&self, n: usize) -> Result<Self::RecordKind, DecodingError> {
-        let rcrd_len = 6;
-        Ok(Self::RecordKind::from_slice_f64(
-            self.record_data
-                .get(n * rcrd_len..(n + 1) * rcrd_len)
-                .ok_or(DecodingError::InaccessibleBytes {
-                    start: n * rcrd_len,
-                    end: (n + 1) * rcrd_len,
-                    size: self.record_data.len(),
-                })?,
-        ))
-    }
-
-    fn evaluate<S: NAIFSummaryRecord>(
+    pub(crate) fn interpolate(
         &self,
         epoch_et_s: f64,
-        _: &S,
+        file_sampling: Option<(f64, f64)>,
         compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
-        let t0 = self.first_state_epoch.to_et_seconds();
-        let h = self.step_size.to_seconds();
-
+        let (t0, h) = file_sampling.unwrap_or_else(|| {
+            (
+                self.first_state_epoch.to_et_seconds(),
+                self.step_size.to_seconds(),
+            )
+        });
         if h.abs() < f64::EPSILON {
             return Err(InterpolationError::CorruptedData {
                 what: "step size is zero",
@@ -185,9 +174,19 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         let actual_group_size = (last_idx - first_idx) as usize;
 
         let mut epochs = [0.0; MAX_SAMPLES];
-        for (cno, cur_idx) in (first_idx..last_idx).enumerate() {
-            epochs[cno] = t0 + (cur_idx as f64) * h;
-        }
+        let nodes = &mut epochs[..actual_group_size];
+        // SPICE evaluates the file's equally spaced samples in local coordinates.
+        let query = if file_sampling.is_some() {
+            for (i, node) in nodes.iter_mut().enumerate() {
+                *node = i as f64;
+            }
+            (epoch_et_s - (t0 + first_idx as f64 * h)) / h
+        } else {
+            for (i, node) in nodes.iter_mut().enumerate() {
+                *node = t0 + (first_idx as usize + i) as f64 * h;
+            }
+            epoch_et_s
+        };
 
         let start = (first_idx as usize) * 6;
         let end = (last_idx as usize) * 6;
@@ -202,10 +201,41 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             .context(InterpDecodingSnafu)?;
 
         if compute_derivative {
-            lagrange_eval_state::<true>(&epochs[..actual_group_size], states, epoch_et_s)
+            lagrange_eval_state::<true>(nodes, states, query)
         } else {
-            lagrange_eval_state::<false>(&epochs[..actual_group_size], states, epoch_et_s)
+            lagrange_eval_state::<false>(nodes, states, query)
         }
+    }
+}
+
+impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
+    type RecordKind = PositionVelocityRecord;
+    const DATASET_NAME: &'static str = "Lagrange Type 8";
+
+    fn from_f64_slice(slice: &'a [f64]) -> Result<Self, DecodingError> {
+        Self::decode(slice).map(|(data, _, _)| data)
+    }
+
+    fn nth_record(&self, n: usize) -> Result<Self::RecordKind, DecodingError> {
+        let rcrd_len = 6;
+        Ok(Self::RecordKind::from_slice_f64(
+            self.record_data
+                .get(n * rcrd_len..(n + 1) * rcrd_len)
+                .ok_or(DecodingError::InaccessibleBytes {
+                    start: n * rcrd_len,
+                    end: (n + 1) * rcrd_len,
+                    size: self.record_data.len(),
+                })?,
+        ))
+    }
+
+    fn evaluate<S: NAIFSummaryRecord>(
+        &self,
+        epoch_et_s: f64,
+        _: &S,
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
+        self.interpolate(epoch_et_s, None, compute_derivative)
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
