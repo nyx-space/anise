@@ -11,5 +11,5 @@
 pub mod bpc;
 pub mod eop;
 
-pub use bpc::{ItrfModel, build_earth_bpc};
+pub use bpc::{EARTH_ITRF20_FILE_PREFIX, build_earth_bpc, celestial_to_terrestrial};
 pub use eop::{EopError, EopFormat, EopRecord, EopSeries};
