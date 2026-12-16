@@ -6,7 +6,7 @@ edition = { workspace = true }
 homepage = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
-description = "Dedicated CLI to build high-precision ITRF2000 and ITRF2020 Earth BPC kernels from IERS and IGN EOP files"
+description = "Dedicated CLI to build high-precision ITRF2020 Earth BPC kernels from IERS EOP files"
 
 [dependencies]
 anise = { workspace = true }

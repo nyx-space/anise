@@ -166,19 +166,20 @@ impl EopSeries {
         match detected_format {
             EopFormat::Iers => {
                 // Official IERS `readme.finals2000A` fixed-width specification (1-based -> 0-based):
-                //   cols   8-15 (7..15):   MJD UTC (F8.2)
-                //   col      17 (16):      Bulletin A polar motion flag ('I' or 'P')
-                //   cols  19-27 (18..27):  Bulletin A PM-x (arcsec)
-                //   cols  38-46 (37..46):  Bulletin A PM-y (arcsec)
-                //   col      58 (57):      Bulletin A UT1-UTC flag ('I' or 'P')
-                //   cols  59-68 (58..68):  Bulletin A UT1-UTC (s)
-                //   cols  98-106 (97..106):  Bulletin A dX w.r.t. IAU2000A (mas)
-                //   cols 117-125 (116..125): Bulletin A dY w.r.t. IAU2000A (mas)
-                //   cols 135-144 (134..144): Bulletin B PM-x (arcsec, optional)
-                //   cols 145-154 (144..154): Bulletin B PM-y (arcsec, optional)
-                //   cols 155-165 (154..165): Bulletin B UT1-UTC (s, optional)
-                //   cols 166-175 (165..175): Bulletin B dX (mas, optional)
-                //   cols 176-185 (175..185): Bulletin B dY (mas, optional)
+                //   cols   8-15 (7..15):    MJD UTC (F8.2)
+                //   col      17 (16):       Bulletin A polar motion flag ('I' observed or 'P' predicted)
+                //   cols  19-27 (18..27):   Bulletin A PM-x (arcsec)
+                //   cols  38-46 (37..46):   Bulletin A PM-y (arcsec)
+                //   col      58 (57):       Bulletin A UT1-UTC flag ('I' observed or 'P' predicted)
+                //   cols  59-68 (58..68):   Bulletin A UT1-UTC (s)
+                //   cols  98-106 (97..106): Bulletin A dX (mas, IAU 2006/2000A)
+                //   cols 117-125 (116..125): Bulletin A dY (mas, IAU 2006/2000A)
+                //
+                // Per IERS Message No. 478, USNO aligns Bulletin A across the full `finals2000A.all`
+                // record to IERS EOP 20 C04 / ITRF2020. We intentionally read the Bulletin A columns
+                // directly rather than overwriting them with cols 135-185 (Bulletin B), because
+                // historical Bulletin B columns in `finals2000A.all` are frozen snapshots of older
+                // ITRF realizations prior to June 2023.
                 for line in contents.lines() {
                     if line.len() < 68 {
                         continue;
@@ -190,50 +191,27 @@ impl EopSeries {
                     let pm_flag = line.as_bytes()[16] as char;
                     let ut1_flag = line.as_bytes()[57] as char;
 
-                    let Ok(mut pm_x_arcsec) = line[18..27].trim().parse::<f64>() else {
+                    let Ok(pm_x_arcsec) = line[18..27].trim().parse::<f64>() else {
                         continue;
                     };
-                    let Ok(mut pm_y_arcsec) = line[37..46].trim().parse::<f64>() else {
+                    let Ok(pm_y_arcsec) = line[37..46].trim().parse::<f64>() else {
                         continue;
                     };
-                    let Ok(mut ut1_utc_s) = line[58..68].trim().parse::<f64>() else {
+                    let Ok(ut1_utc_s) = line[58..68].trim().parse::<f64>() else {
                         continue;
                     };
 
                     // Bulletin A dX/dY are in milliarcseconds and may be blank in far predictions.
-                    let mut dx_mas = line
+                    let dx_mas = line
                         .get(97..106)
                         .and_then(|s| s.trim().parse::<f64>().ok())
                         .unwrap_or(0.0);
-                    let mut dy_mas = line
+                    let dy_mas = line
                         .get(116..125)
                         .and_then(|s| s.trim().parse::<f64>().ok())
                         .unwrap_or(0.0);
 
-                    // Prefer IERS Bulletin B (final) values whenever populated.
-                    let mut has_bulletin_b = false;
-                    if let (Some(bx_s), Some(by_s), Some(but_s)) =
-                        (line.get(134..144), line.get(144..154), line.get(154..165))
-                        && let (Ok(bx), Ok(by), Ok(but)) = (
-                            bx_s.trim().parse::<f64>(),
-                            by_s.trim().parse::<f64>(),
-                            but_s.trim().parse::<f64>(),
-                        )
-                    {
-                        pm_x_arcsec = bx;
-                        pm_y_arcsec = by;
-                        ut1_utc_s = but;
-                        has_bulletin_b = true;
-                        if let (Some(bdx_s), Some(bdy_s)) = (line.get(165..175), line.get(175..185))
-                            && let (Ok(bdx), Ok(bdy)) =
-                                (bdx_s.trim().parse::<f64>(), bdy_s.trim().parse::<f64>())
-                        {
-                            dx_mas = bdx;
-                            dy_mas = bdy;
-                        }
-                    }
-
-                    let is_definitive = has_bulletin_b || (pm_flag == 'I' && ut1_flag == 'I');
+                    let is_definitive = pm_flag == 'I' && ut1_flag == 'I';
                     let epoch = Epoch::from_mjd_utc(mjd_utc);
                     let (year, month, day, _, _, _, _) = epoch.to_gregorian_utc();
                     let tai_minus_utc_s =
