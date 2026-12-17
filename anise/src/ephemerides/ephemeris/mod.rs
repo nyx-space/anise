@@ -504,6 +504,11 @@ impl Ephemeris {
         Ok(self.domain()?.1)
     }
 
+    /// :rtype: Epoch
+    pub fn frame(&self, almanac: &Almanac) -> Result<Frame, EphemerisError> {
+        Ok(self.orbit_at(self.start_epoch()?, almanac)?.frame)
+    }
+
     /// :rtype: str
     pub fn object_id(&self) -> &str {
         &self.object_id
