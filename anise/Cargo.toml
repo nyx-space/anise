@@ -55,7 +55,7 @@ criterion = "0.8"
 iai-callgrind = "0.16"
 pretty_env_logger = { workspace = true }
 rstest = { workspace = true }
-approx = "0.5.1"
+approx = "0.7.0"
 polars = { version = "0.51.0", features = ["lazy", "parquet", "fmt"] }
 rayon = "1.7"
 serde_yml = "0.0.13"
