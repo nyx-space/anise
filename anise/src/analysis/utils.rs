@@ -164,6 +164,9 @@ where
         // 360.0 degrees. Let's be conservative: if we see a delta of half of that, consider
         // this normal, and accept the step, but don't consider it a valid event bracket.
 
+        // Step for the next scan; left alone unless the adaptive branch updates it.
+        let mut next_step = step;
+
         if event.scalar.is_periodic() {
             // Atan2 is a triangular signal so a bracket exists only if y_prev is negative and y_next is positive.
             // Anything else is a fluke, and we can quickly speed through the whole trajectory.
@@ -178,16 +181,16 @@ where
                 delta_ratio = 1.0;
             }
             // Update the step to try to achieve linearity.
-            let next_step_seconds = step.to_seconds() / delta_ratio;
-            if !next_step_seconds.is_finite() {
+            let candidate_step_seconds = step.to_seconds() / delta_ratio;
+            if !candidate_step_seconds.is_finite() {
                 return Err(AnalysisError::GenericAnalysisError {
-                    err: format!("next step is not finite: {next_step_seconds}"),
+                    err: format!("next step is not finite: {candidate_step_seconds}"),
                 });
             }
-            let next_step = next_step_seconds * Unit::Second;
-            if delta_ratio > 1.1 && step >= min_step {
+            let candidate_step = candidate_step_seconds * Unit::Second;
+            if delta_ratio > 1.1 && step > min_step {
                 // More than 10% faster than linear scan, reject advancement, use updated step.
-                step = next_step;
+                step = candidate_step.clamp(min_step, max_step);
                 continue;
             }
 
@@ -195,10 +198,14 @@ where
             if y_prev * y_next < 0.0 {
                 brackets.push((t, t + step));
             }
-            step = next_step.clamp(min_step, max_step);
+            next_step = candidate_step.clamp(min_step, max_step);
         }
         y_prev = y_next;
+        // Advance by the step that was just evaluated: the updated step is for the next
+        // scan only, so advancing by it here would move `t` past the epoch where `y_next`
+        // was computed and any crossing in between would never be bracketed.
         t += step;
+        step = next_step;
     }
 
     Ok(brackets)
@@ -253,5 +260,43 @@ mod ut_analysis_utils {
             assert!(value.abs() < 1e-2, "spurious event at {root}: {value}");
         }
         assert_eq!(roots.len(), 2, "{roots:?}");
+    }
+
+    #[test]
+    fn outbound_radius_crossing_is_bracketed() {
+        // The radius of this orbit sweeps from 6,400 km at periapsis up to 9,600 km at
+        // apoapsis, so it ascends through 9,280 km exactly once over the first half of the
+        // orbit. Scanning from periapsis means the scanner shrinks its step through the
+        // steep part of the curve and then grows it again as the curve flattens out, and
+        // that crossing sits in the flat part, where the step grows the most. Advancing by
+        // the updated step instead of the evaluated one overshoots there, so the bracket
+        // ends up past the crossing and Brent rejects it.
+        let almanac = Almanac::default();
+        let frame = EARTH_J2000.with_mu_km3_s2(398_600.435_436);
+        let epoch = Epoch::from_gregorian_utc_at_midnight(2025, 1, 1);
+        let orbit = Orbit::keplerian(8000.0, 0.2, 30.0, 0.0, 0.0, 0.0, epoch, frame);
+        let half_period = 0.5 * orbit.period().unwrap();
+
+        let event = Event {
+            scalar: ScalarExpr::Element(OrbitalElement::Rmag),
+            condition: Condition::Equals(9280.0),
+            epoch_precision: Unit::Millisecond * 100,
+            ab_corr: None,
+        };
+
+        let f_eval = |epoch: Epoch| event.eval(orbit.at_epoch(epoch).unwrap(), &almanac);
+
+        let brackets = adaptive_step_scanner(f_eval, &event, epoch, epoch + half_period).unwrap();
+
+        let roots = brackets
+            .iter()
+            .filter_map(|(start, end)| {
+                brent_solver(f_eval, event.epoch_precision, *start, *end).ok()
+            })
+            .collect::<Vec<Epoch>>();
+
+        assert_eq!(roots.len(), 1, "{brackets:?} -> {roots:?}");
+        let radius_km = orbit.at_epoch(roots[0]).unwrap().rmag_km();
+        assert!((radius_km - 9280.0).abs() < 1.0, "{radius_km} km");
     }
 }
