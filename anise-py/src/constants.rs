@@ -126,6 +126,8 @@ impl Frames {
     #[classattr]
     const IAU_MOON_FRAME: Frame = IAU_MOON_FRAME;
     #[classattr]
+    const MOON_INERTIAL_FRAME: Frame = MOON_INERTIAL_FRAME;
+    #[classattr]
     const IAU_MARS_FRAME: Frame = IAU_MARS_FRAME;
     #[classattr]
     const IAU_JUPITER_FRAME: Frame = IAU_JUPITER_FRAME;
