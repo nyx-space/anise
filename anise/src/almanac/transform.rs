@@ -15,7 +15,7 @@ use crate::{
     NaifId,
     constants::{celestial_objects::SUN, frames::EARTH_ICRS, orientations::ICRS},
     errors::{AlmanacError, AlmanacResult, EphemerisSnafu, OrientationSnafu, PhysicsError},
-    math::{Vector3, cartesian::CartesianState, units::LengthUnit},
+    math::{Vector3, cartesian::CartesianState, rotation::DCM, units::LengthUnit},
     orientations::OrientationPhysicsSnafu,
     prelude::{Aberration, Frame},
 };
@@ -77,6 +77,20 @@ impl Almanac {
             })
     }
 
+    // Mirror rotate's identity case only when no frame metadata can be loaded.
+    // For signed zero or nonfinite values keep the full matrix multiplication
+    // so its IEEE-754 behavior remains unchanged.
+    #[inline]
+    fn can_skip_rotation(&self, state: &CartesianState, observer: Frame) -> bool {
+        self.planetary_data.is_empty()
+            && state.frame.frame_match(observer)
+            && state
+                .radius_km
+                .iter()
+                .chain(state.velocity_km_s.iter())
+                .all(|v| v.is_normal() || v.to_bits() == 0)
+    }
+
     /// Returns the Cartesian state of the object as seen from the provided observer frame (essentially `spkezr`).
     ///
     /// # Note
@@ -93,14 +107,79 @@ impl Almanac {
             .translate(target_id, observer, epoch, true, ab_corr)
             .context(EphemerisSnafu { action: "state of" })?;
 
-        // Rotate
+        if self.can_skip_rotation(&state, observer) {
+            return Ok(state);
+        }
+
+        // Translation already resolved the observer metadata. Restore only its requested orientation.
         let dcm = self
-            .rotate(state.frame, observer, epoch)
+            .rotate(
+                state.frame,
+                state.frame.with_orient(observer.orientation_id),
+                epoch,
+            )
             .context(OrientationSnafu { action: "state of" })?;
 
         (dcm * state)
             .context(OrientationPhysicsSnafu {})
             .context(OrientationSnafu { action: "state of" })
+    }
+
+    /// Equivalent to [Self::state_of] for several targets at one epoch and observer.
+    ///
+    /// Preserves input order and duplicates, returning the first error in that order.
+    /// An empty list requires no ephemeris or orientation data.
+    pub fn states_of(
+        &self,
+        targets: &[NaifId],
+        observer: Frame,
+        epoch: Epoch,
+        ab_corr: Option<Aberration>,
+    ) -> AlmanacResult<Vec<CartesianState>> {
+        if let [target] = targets {
+            return self
+                .state_of(*target, observer, epoch, ab_corr)
+                .map(|state| vec![state]);
+        }
+        let mut states = Vec::with_capacity(targets.len());
+        let mut observer_ssb = None;
+        let mut rotation: Option<(Frame, DCM)> = None;
+        for &target_id in targets {
+            let state = self
+                .translate_with_observer(
+                    target_id,
+                    observer,
+                    epoch,
+                    true,
+                    ab_corr,
+                    Some(&mut observer_ssb),
+                )
+                .context(EphemerisSnafu { action: "state of" })?;
+            if self.can_skip_rotation(&state, observer) {
+                states.push(state);
+                continue;
+            }
+            let dcm = match rotation {
+                Some((from, dcm)) if from.frame_match(state.frame) => dcm,
+                _ => {
+                    let dcm = self
+                        .rotate(
+                            state.frame,
+                            state.frame.with_orient(observer.orientation_id),
+                            epoch,
+                        )
+                        .context(OrientationSnafu { action: "state of" })?;
+                    rotation = Some((state.frame, dcm));
+                    dcm
+                }
+            };
+            states.push(
+                (dcm * state)
+                    .context(OrientationPhysicsSnafu {})
+                    .context(OrientationSnafu { action: "state of" })?,
+            );
+        }
+        Ok(states)
     }
 
     /// Returns the Cartesian state with velocity set to ZERO of the object as seen from the provided observer frame.
@@ -121,9 +200,17 @@ impl Almanac {
                 action: "position of",
             })?;
 
-        // Rotate
+        if self.can_skip_rotation(&state, observer) {
+            return Ok(state);
+        }
+
+        // Translation already resolved the observer metadata. Restore only its requested orientation.
         let dcm = self
-            .rotate(state.frame, observer, epoch)
+            .rotate(
+                state.frame,
+                state.frame.with_orient(observer.orientation_id),
+                epoch,
+            )
             .context(OrientationSnafu {
                 action: "position of",
             })?;

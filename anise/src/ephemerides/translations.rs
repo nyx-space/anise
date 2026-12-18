@@ -35,6 +35,45 @@ pub const MAX_TREE_DEPTH: usize = 8;
 type SpkHop<'a> = (&'a SPKSummaryRecord, usize, usize);
 
 impl Almanac {
+    // Light-time correction needs only the vectors relative to the SSB.
+    // With an ICRS path to a root SSB there is no observer branch or frame
+    // metadata to resolve. Delegate mixed frames and errors to translate.
+    fn barycentric_vectors(
+        &self,
+        id: NaifId,
+        epoch: Epoch,
+        compute_velocity: bool,
+    ) -> Result<(Vector3, Vector3), EphemerisError> {
+        let root = SSB_ICRS.ephemeris_id;
+        if id != root && self.ephemeris_root == Some(root) {
+            let mut current = id;
+            let et = epoch.to_et_seconds();
+            let mut pos = Vector3::zeros();
+            let mut vel = Vector3::zeros();
+            for _ in 0..MAX_TREE_DEPTH {
+                let Ok((summary, spk_no, _, idx)) = self.spk_summary_at_epoch(current, et) else {
+                    break;
+                };
+                if summary.frame_id != ICRS {
+                    break;
+                }
+                let Ok((p, v)) =
+                    self.evaluate_spk_summary(summary, spk_no, idx, et, compute_velocity)
+                else {
+                    break;
+                };
+                pos += p;
+                vel += v;
+                current = summary.center_id;
+                if current == root {
+                    return Ok((pos, vel));
+                }
+            }
+        }
+        let state = self.translate(id, SSB_ICRS, epoch, compute_velocity, None)?;
+        Ok((state.radius_km, state.velocity_km_s))
+    }
+
     /// Returns the Cartesian state (or position only if compute_velocity=false) of the target frame as seen from the observer frame at the provided epoch, and optionally given the aberration correction.
     ///
     /// # SPICE Compatibility
@@ -61,10 +100,31 @@ impl Almanac {
     pub(crate) fn translate(
         &self,
         target_id: NaifId,
+        observer_frame: Frame,
+        epoch: Epoch,
+        compute_velocity: bool,
+        ab_corr: Option<Aberration>,
+    ) -> Result<CartesianState, EphemerisError> {
+        self.translate_with_observer(
+            target_id,
+            observer_frame,
+            epoch,
+            compute_velocity,
+            ab_corr,
+            None,
+        )
+    }
+
+    /// A caller sharing the observer must use one frame, epoch, velocity mode and
+    /// aberration setting for the entire batch. Never share across light-time steps.
+    pub(crate) fn translate_with_observer(
+        &self,
+        target_id: NaifId,
         mut observer_frame: Frame,
         epoch: Epoch,
         compute_velocity: bool,
         ab_corr: Option<Aberration>,
+        observer_ssb: Option<&mut Option<(Vector3, Vector3)>>,
     ) -> Result<CartesianState, EphemerisError> {
         if observer_frame.ephem_origin_id_match(target_id) {
             // Both frames match, return zero state
@@ -72,7 +132,8 @@ impl Almanac {
         }
 
         // If there is no frame info, the user hasn't loaded this frame, but might still want to compute a translation.
-        if !observer_frame.is_geodetic()
+        if !self.planetary_data.is_empty()
+            && !observer_frame.is_geodetic()
             && let Ok(obs_frame_info) = self.frame_info(observer_frame)
         {
             // User has loaded the planetary data for this frame, so let's use that as the observer frame.
@@ -270,20 +331,24 @@ impl Almanac {
                 // Aberration correction case. This is a rewrite of NAIF SPICE's `spkapo`.
 
                 // Find the geometric position of the observer body with respect to the solar system barycenter (SSB).
-                let obs_ssb = self.translate(
-                    observer_id,
-                    SSB_ICRS,
-                    epoch,
-                    compute_velocity || ab_corr.stellar,
-                    None,
-                )?;
-                let obs_ssb_pos_km = obs_ssb.radius_km;
-                let obs_ssb_vel_km_s = obs_ssb.velocity_km_s;
+                let (obs_ssb_pos_km, obs_ssb_vel_km_s) =
+                    if let Some(state) = observer_ssb.as_deref().copied().flatten() {
+                        state
+                    } else {
+                        let state = self.barycentric_vectors(
+                            observer_id,
+                            epoch,
+                            compute_velocity || ab_corr.stellar,
+                        )?;
+                        if let Some(slot) = observer_ssb {
+                            *slot = Some(state);
+                        }
+                        state
+                    };
 
                 // Find the geometric position of the target body with respect to the SSB at the same epoch.
-                let tgt_ssb = self.translate(target_id, SSB_ICRS, epoch, compute_velocity, None)?;
-                let tgt_ssb_pos_km = tgt_ssb.radius_km;
-                let tgt_ssb_vel_km_s = tgt_ssb.velocity_km_s;
+                let (tgt_ssb_pos_km, tgt_ssb_vel_km_s) =
+                    self.barycentric_vectors(target_id, epoch, compute_velocity)?;
 
                 // Calculate the initial relative position and velocity.
                 let mut rel_pos_km = tgt_ssb_pos_km - obs_ssb_pos_km;
@@ -301,13 +366,11 @@ impl Almanac {
                     // Calculate the light-time corrected epoch.
                     let epoch_lt = epoch + lt_sign * one_way_lt_s * TimeUnit::Second;
                     // Find the position of the target at the corrected epoch.
-                    let tgt_ssb = self
-                        .translate(
+                    let (tgt_ssb_pos_km, tgt_ssb_vel_km_s) = self
+                        .barycentric_vectors(
                             target_id,
-                            SSB_ICRS,
                             epoch_lt,
                             compute_velocity || ab_corr.stellar,
-                            None,
                         )
                         .map_err(|e| EphemerisError::LightTimeCorrection {
                             epoch,
@@ -315,8 +378,7 @@ impl Almanac {
                             ab_corr,
                             source: Box::new(e),
                         })?;
-                    let tgt_ssb_pos_km = tgt_ssb.radius_km;
-                    let tgt_ssb_vel_km_s = tgt_ssb.velocity_km_s;
+
                     // Update the relative position.
                     rel_pos_km = tgt_ssb_pos_km - obs_ssb_pos_km;
                     let r_norm = rel_pos_km.norm();
