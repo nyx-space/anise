@@ -8,9 +8,9 @@ on:
 
 jobs:
   gemini-review:
-    # Execute ONLY if a PR is opened, OR if a comment containing '/review' is posted on a PR.
+    # Fork pull_request runs cannot access GEMINI_API_KEY. Use /review on the PR instead.
     if: >
-      github.event_name == 'pull_request' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '/review'))
     runs-on: ubuntu-latest
     permissions:
@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Python Runtime
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.13'
 
