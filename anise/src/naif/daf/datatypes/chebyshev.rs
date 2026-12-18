@@ -32,7 +32,29 @@ pub struct Type2ChebyshevSet<'a> {
     pub record_data: &'a [f64],
 }
 
-impl Type2ChebyshevSet<'_> {
+impl<'a> Type2ChebyshevSet<'a> {
+    fn checked_row(&self, n: usize) -> Result<&'a [f64], DecodingError> {
+        let rcrd = self
+            .record_data
+            .get(n * self.rsize..(n + 1) * self.rsize)
+            .ok_or(DecodingError::InaccessibleBytes {
+                start: n * self.rsize,
+                end: (n + 1) * self.rsize,
+                size: self.record_data.len(),
+            })?;
+        // nth_record converts time metadata to hifitime values. Keep its finite
+        // checks on the direct evaluation path, even for the unused radius.
+        if !rcrd[0].is_finite() || !rcrd[1].is_finite() {
+            return Err(DecodingError::Integrity {
+                source: IntegrityError::SubNormal {
+                    dataset: Self::DATASET_NAME,
+                    variable: "record midpoint or radius",
+                },
+            });
+        }
+        Ok(rcrd)
+    }
+
     pub fn degree(&self) -> usize {
         (self.rsize - 2) / 3 - 1
     }
@@ -177,27 +199,7 @@ impl<'a> NAIFDataSet<'a> for Type2ChebyshevSet<'a> {
     }
 
     fn nth_record(&self, n: usize) -> Result<Self::RecordKind, DecodingError> {
-        let rcrd = self
-            .record_data
-            .get(n * self.rsize..(n + 1) * self.rsize)
-            .ok_or(DecodingError::InaccessibleBytes {
-                start: n * self.rsize,
-                end: (n + 1) * self.rsize,
-                size: self.record_data.len(),
-            })?;
-        // The record midpoint and radius are turned into a hifitime Epoch and Duration during
-        // evaluation and truncation, and hifitime panics when either is built from a non-finite
-        // value. check_integrity rejects such records but is not run on the query path, so reject
-        // them here rather than letting the conversion abort.
-        if !rcrd[0].is_finite() || !rcrd[1].is_finite() {
-            return Err(DecodingError::Integrity {
-                source: IntegrityError::SubNormal {
-                    dataset: Self::DATASET_NAME,
-                    variable: "record midpoint or radius",
-                },
-            });
-        }
-        Ok(Self::RecordKind::from_slice_f64(rcrd))
+        Ok(Self::RecordKind::from_slice_f64(self.checked_row(n)?))
     }
 
     fn evaluate<S: NAIFSummaryRecord>(
@@ -212,18 +214,21 @@ impl<'a> NAIFDataSet<'a> for Type2ChebyshevSet<'a> {
         let radius_s = window_duration_s / 2.0;
 
         // Now, build the X, Y, Z data from the record data.
-        let record = self
-            .nth_record(spline_idx - 1)
+        let row = self
+            .checked_row(spline_idx - 1)
             .context(InterpDecodingSnafu)?;
 
-        let normalized_time = (epoch_et_s - record.midpoint_et_s) / radius_s;
+        // Evaluation uses half the interval length as its radius. Avoid building a
+        // Duration from the unused record radius. Keep both finite-value checks.
+        let (x, y, z) = coefficients(row);
+        let normalized_time = (epoch_et_s - row[0]) / radius_s;
 
         if compute_derivative {
             chebyshev_eval(
                 normalized_time,
-                record.x_coeffs,
-                record.y_coeffs,
-                record.z_coeffs,
+                x,
+                y,
+                z,
                 radius_s,
                 epoch_et_s,
                 self.degree(),
@@ -232,9 +237,9 @@ impl<'a> NAIFDataSet<'a> for Type2ChebyshevSet<'a> {
             Ok((
                 chebyshev_eval_no_deriv(
                     normalized_time,
-                    record.x_coeffs,
-                    record.y_coeffs,
-                    record.z_coeffs,
+                    x,
+                    y,
+                    z,
                     radius_s,
                     epoch_et_s,
                     self.degree(),
@@ -336,17 +341,22 @@ impl fmt::Display for Type2ChebyshevRecord<'_> {
     }
 }
 
+fn coefficients(slice: &[f64]) -> (&[f64], &[f64], &[f64]) {
+    let n = (slice.len() - 2) / 3;
+    let (x, yz) = slice[2..].split_at(n);
+    let (y, z) = yz.split_at(n);
+    (x, y, z)
+}
+
 impl<'a> NAIFDataRecord<'a> for Type2ChebyshevRecord<'a> {
     fn from_slice_f64(slice: &'a [f64]) -> Self {
-        let num_coeffs = (slice.len() - 2) / 3;
-        let end_x_idx = num_coeffs + 2;
-        let end_y_idx = 2 * num_coeffs + 2;
+        let (x_coeffs, y_coeffs, z_coeffs) = coefficients(slice);
         Self {
             midpoint_et_s: slice[0],
             radius: slice[1].seconds(),
-            x_coeffs: &slice[2..end_x_idx],
-            y_coeffs: &slice[end_x_idx..end_y_idx],
-            z_coeffs: &slice[end_y_idx..],
+            x_coeffs,
+            y_coeffs,
+            z_coeffs,
         }
     }
 }
