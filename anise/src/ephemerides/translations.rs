@@ -79,12 +79,12 @@ impl Almanac {
             observer_frame = obs_frame_info;
         }
 
-        let epoch_et_s = epoch.to_et_seconds();
         let observer_id = observer_frame.ephemeris_id;
 
         match ab_corr {
             None => {
                 // Geometric case (no aberration correction).
+                let epoch_et_s = epoch.to_et_seconds();
                 // Walk backward up the ephemeris tree from both the target and observer in lockstep
                 // until their branches meet at their lowest common ancestor. Caching the root lets
                 // us stop at the top of the tree, and recording each resolved SPK summary lets us

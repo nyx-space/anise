@@ -506,8 +506,8 @@ class OrthogonalFrame:
 
 @typing.final
 class Plane:
-    """Plane selector, sets the missing component to zero.
-    For example, Plane::YZ will multiply the DCM by [[1, 0. 0], [0, 1, 0], [0, 0, 0]]"""
+    """Plane selector, sets the missing component of the rotated vector to zero.
+    For example, Plane::YZ zeroes the X component of the vector once it is in the frame."""
 
     def __int__(self) -> int:
         """int(self)"""

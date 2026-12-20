@@ -8,11 +8,11 @@
  * Documentation: https://nyxspace.com/
  */
 
-use anise::constants::frames::{EARTH_ITRF00, EARTH_ITRF20, EARTH_ITRF93, GCRF};
+use anise::constants::frames::{EARTH_ITRF20, EARTH_ITRF93, GCRF};
 use anise::constants::usual_planetary_constants::MEAN_EARTH_ANGULAR_VELOCITY_DEG_S;
 use anise::math::rotation::Quaternion;
 use anise::prelude::{Almanac, BPC, Epoch};
-use anise_eop::{EopFormat, EopSeries, ItrfModel, build_earth_bpc};
+use anise_eop::{EopFormat, EopSeries, build_earth_bpc, celestial_to_terrestrial};
 use hifitime::{TimeSeries, TimeUnits};
 
 #[test]
@@ -67,7 +67,7 @@ fn parse_iers_and_ign_formats_and_definitive_cutoff() {
 }
 
 #[test]
-fn bpc_matches_direct_sofa_for_itrf00_and_itrf20() {
+fn bpc_matches_direct_sofa_and_c04_agrees_with_bulletin_a() {
     let iers = EopSeries::from_file("tests/data/finals2000A_2022.all", EopFormat::Iers).unwrap();
     let ign = EopSeries::from_file("tests/data/eopc04_2022.txt", EopFormat::Ign).unwrap();
 
@@ -76,59 +76,47 @@ fn bpc_matches_direct_sofa_for_itrf00_and_itrf20() {
     let start = Epoch::from_gregorian_utc_hms(2022, 1, 10, 0, 0, 0);
     let end = Epoch::from_gregorian_utc_hms(2022, 1, 20, 0, 0, 0);
 
-    let bpc_00 = build_earth_bpc(
-        &iers,
-        ItrfModel::Itrf00,
-        Some(start),
-        Some(end),
-        15,
-        86_400.0,
-        None,
-    )
-    .unwrap();
-    let bpc_20 = build_earth_bpc(
-        &ign,
-        ItrfModel::Itrf20,
-        Some(start),
-        Some(end),
-        15,
-        86_400.0,
-        None,
-    )
-    .unwrap();
+    let bpc_iers = build_earth_bpc(&iers, Some(start), Some(end), 15, 86_400.0, None).unwrap();
+    let bpc_ign = build_earth_bpc(&ign, Some(start), Some(end), 15, 86_400.0, None).unwrap();
 
-    let almanac = Almanac::from_bpc(bpc_00).with_bpc(bpc_20);
+    let almanac_iers = Almanac::from_bpc(bpc_iers);
+    let almanac_ign = Almanac::from_bpc(bpc_ign);
 
     let q_start = Epoch::from_gregorian_utc_hms(2022, 1, 10, 3, 17, 42);
     let q_end = Epoch::from_gregorian_utc_hms(2022, 1, 19, 21, 5, 11);
 
-    let mut max_dcm_err_00 = 0.0_f64;
-    let mut max_dcm_err_20 = 0.0_f64;
-    let mut max_dt_err_20 = 0.0_f64;
+    let mut max_dcm_err_iers = 0.0_f64;
+    let mut max_dcm_err_ign = 0.0_f64;
+    let mut max_dt_err = 0.0_f64;
+    let mut max_bull_a_vs_c04_mas = 0.0_f64;
 
     for epoch in TimeSeries::inclusive(q_start, q_end, 7.hours() + 13.minutes()) {
-        // ITRF00 vs direct SOFA IAU 2000A
-        let dcm00 = almanac.rotate(GCRF, EARTH_ITRF00, epoch).unwrap();
-        let sofa00 = ItrfModel::Itrf00.celestial_to_terrestrial(epoch, &iers);
-        let err00 = (dcm00.rot_mat - sofa00).norm();
-        max_dcm_err_00 = max_dcm_err_00.max(err00);
+        // ITRF20 from IERS Bulletin A (finals2000A) vs direct SOFA IAU 2006/2000A
+        let dcm_iers = almanac_iers.rotate(GCRF, EARTH_ITRF20, epoch).unwrap();
+        let sofa_iers = celestial_to_terrestrial(epoch, &iers);
+        max_dcm_err_iers = max_dcm_err_iers.max((dcm_iers.rot_mat - sofa_iers).norm());
 
-        // ITRF20 vs direct SOFA IAU 2006/2000A
-        let dcm20 = almanac.rotate(GCRF, EARTH_ITRF20, epoch).unwrap();
-        let sofa20 = ItrfModel::Itrf20.celestial_to_terrestrial(epoch, &ign);
-        let err20 = (dcm20.rot_mat - sofa20).norm();
-        max_dcm_err_20 = max_dcm_err_20.max(err20);
+        // ITRF20 from Paris Observatory 20 C04 vs direct SOFA IAU 2006/2000A
+        let dcm_ign = almanac_ign.rotate(GCRF, EARTH_ITRF20, epoch).unwrap();
+        let sofa_ign = celestial_to_terrestrial(epoch, &ign);
+        max_dcm_err_ign = max_dcm_err_ign.max((dcm_ign.rot_mat - sofa_ign).norm());
+
+        // Verify Bulletin A (finals2000A) and 20 C04 agree closely in ITRF2020 (< 1 mas).
+        let rel_dcm = (dcm_ign * dcm_iers.transpose()).unwrap();
+        let (_, diff_rad) = Quaternion::from(rel_dcm).short().uvec_angle_rad();
+        let diff_mas = diff_rad.to_degrees() * 3_600_000.0;
+        max_bull_a_vs_c04_mas = max_bull_a_vs_c04_mas.max(diff_mas);
 
         // Compare analytical Chebyshev time derivative against central finite difference of SOFA.
         let dt = 0.5_f64;
-        let sofa_plus = ItrfModel::Itrf20.celestial_to_terrestrial(epoch + dt.seconds(), &ign);
-        let sofa_minus = ItrfModel::Itrf20.celestial_to_terrestrial(epoch - dt.seconds(), &ign);
+        let sofa_plus = celestial_to_terrestrial(epoch + dt.seconds(), &iers);
+        let sofa_minus = celestial_to_terrestrial(epoch - dt.seconds(), &iers);
         let sofa_dt = (sofa_plus - sofa_minus) / (2.0 * dt);
-        let dt_err = (dcm20.rot_mat_dt.unwrap() - sofa_dt).norm();
-        max_dt_err_20 = max_dt_err_20.max(dt_err);
+        let dt_err = (dcm_iers.rot_mat_dt.unwrap() - sofa_dt).norm();
+        max_dt_err = max_dt_err.max(dt_err);
 
         // Verify Earth's sidereal angular velocity magnitude.
-        let omega_deg_s = almanac
+        let omega_deg_s = almanac_iers
             .angular_velocity_deg_s(EARTH_ITRF20, GCRF, epoch)
             .unwrap()
             .norm();
@@ -138,30 +126,37 @@ fn bpc_matches_direct_sofa_for_itrf00_and_itrf20() {
         );
     }
 
-    println!("Max DCM Frobenius error vs direct SOFA IAU 2000A (ITRF00): {max_dcm_err_00:.3e}");
-    println!("Max DCM Frobenius error vs direct SOFA IAU 2006A (ITRF20): {max_dcm_err_20:.3e}");
-    println!("Max dR/dt Frobenius error vs central-diff SOFA   (ITRF20): {max_dt_err_20:.3e}");
+    println!("Max DCM Frobenius error vs direct SOFA (finals2000A): {max_dcm_err_iers:.3e}");
+    println!("Max DCM Frobenius error vs direct SOFA (eopc04):      {max_dcm_err_ign:.3e}");
+    println!("Max dR/dt Frobenius error vs central-diff SOFA:       {max_dt_err:.3e}");
+    println!(
+        "Max Bulletin A vs 20 C04 ITRF2020 difference:         {max_bull_a_vs_c04_mas:.4} mas"
+    );
 
     // Tolerance of 5e-11 rad (~0.01 mas / 0.3 micrometers on Earth's surface) accounts for
     // the 4-point piecewise cubic Lagrange stencil transition across 0h UTC inside a TDB-aligned day.
     assert!(
-        max_dcm_err_00 < 5e-11,
-        "ITRF00 BPC DCM error too large: {max_dcm_err_00:.3e}"
+        max_dcm_err_iers < 5e-11,
+        "ITRF20 (finals2000A) BPC DCM error too large: {max_dcm_err_iers:.3e}"
     );
     assert!(
-        max_dcm_err_20 < 5e-11,
-        "ITRF20 BPC DCM error too large: {max_dcm_err_20:.3e}"
+        max_dcm_err_ign < 5e-11,
+        "ITRF20 (eopc04) BPC DCM error too large: {max_dcm_err_ign:.3e}"
     );
     assert!(
-        max_dt_err_20 < 1e-12,
-        "ITRF20 BPC derivative error too large: {max_dt_err_20:.3e}"
+        max_dt_err < 1e-12,
+        "ITRF20 BPC derivative error too large: {max_dt_err:.3e}"
+    );
+    assert!(
+        max_bull_a_vs_c04_mas < 1.0,
+        "Bulletin A vs 20 C04 disagreement too large: {max_bull_a_vs_c04_mas:.4} mas"
     );
 }
 
 #[test]
 fn bpc_is_continuous_across_leap_second() {
     let eop = EopSeries::from_file("tests/data/finals2000A_leap2016.all", EopFormat::Iers).unwrap();
-    let bpc = build_earth_bpc(&eop, ItrfModel::Itrf20, None, None, 15, 86_400.0, None).unwrap();
+    let bpc = build_earth_bpc(&eop, None, None, 15, 86_400.0, None).unwrap();
     let almanac = Almanac::from_bpc(bpc);
 
     // Step across the 2016-12-31 23:59:60 UTC leap second in 10-second increments.
@@ -171,7 +166,7 @@ fn bpc_is_continuous_across_leap_second() {
     let mut max_err = 0.0_f64;
     for epoch in TimeSeries::inclusive(start, end, 10.seconds()) {
         let dcm = almanac.rotate(GCRF, EARTH_ITRF20, epoch).unwrap();
-        let sofa = ItrfModel::Itrf20.celestial_to_terrestrial(epoch, &eop);
+        let sofa = celestial_to_terrestrial(epoch, &eop);
         max_err = max_err.max((dcm.rot_mat - sofa).norm());
 
         let omega_deg_s = almanac
@@ -192,7 +187,7 @@ fn bpc_is_continuous_across_leap_second() {
 }
 
 #[test]
-fn compare_itrf00_itrf20_against_naif_itrf93() {
+fn compare_itrf20_against_naif_itrf93() {
     let naif_bpc_path = "../data/earth_latest_high_prec.bpc";
     if !std::path::Path::new(naif_bpc_path).exists() {
         eprintln!("Skipping NAIF ITRF93 comparison (missing {naif_bpc_path})");
@@ -200,42 +195,21 @@ fn compare_itrf00_itrf20_against_naif_itrf93() {
     }
 
     let iers = EopSeries::from_file("tests/data/finals2000A_2022.all", EopFormat::Iers).unwrap();
-    let ign = EopSeries::from_file("tests/data/eopc04_2022.txt", EopFormat::Ign).unwrap();
 
     let fit_start = Epoch::from_gregorian_utc_hms(2022, 1, 4, 0, 0, 0);
     let fit_end = Epoch::from_gregorian_utc_hms(2022, 1, 20, 0, 0, 0);
 
-    let bpc_00 = build_earth_bpc(
-        &iers,
-        ItrfModel::Itrf00,
-        Some(fit_start),
-        Some(fit_end),
-        15,
-        86_400.0,
-        None,
-    )
-    .unwrap();
-    let bpc_20 = build_earth_bpc(
-        &ign,
-        ItrfModel::Itrf20,
-        Some(fit_start),
-        Some(fit_end),
-        15,
-        86_400.0,
-        None,
-    )
-    .unwrap();
+    let bpc_20 =
+        build_earth_bpc(&iers, Some(fit_start), Some(fit_end), 15, 86_400.0, None).unwrap();
     let bpc_93 = BPC::load(naif_bpc_path).unwrap();
 
-    // All three frames (3000, 30000, 30020) coexist in the same Almanac without collision!
-    let almanac = Almanac::from_bpc(bpc_93).with_bpc(bpc_00).with_bpc(bpc_20);
+    // Both Earth frames (3000 and 30020) coexist in the same Almanac without collision.
+    let almanac = Almanac::from_bpc(bpc_93).with_bpc(bpc_20);
 
     let start = Epoch::from_gregorian_utc_hms(2022, 1, 5, 12, 0, 0);
     let end = Epoch::from_gregorian_utc_hms(2022, 1, 19, 12, 0, 0);
 
     let mut max_93_vs_20_mas = 0.0_f64;
-    let mut max_93_vs_00_mas = 0.0_f64;
-    let mut max_00_vs_20_mas = 0.0_f64;
 
     for epoch in TimeSeries::inclusive(start, end, 1.days()) {
         let (_, ang_93_20_rad) =
@@ -243,37 +217,14 @@ fn compare_itrf00_itrf20_against_naif_itrf93() {
                 .short()
                 .uvec_angle_rad();
         max_93_vs_20_mas = max_93_vs_20_mas.max(ang_93_20_rad.to_degrees() * 3_600_000.0);
-
-        let (_, ang_93_00_rad) =
-            Quaternion::from(almanac.rotate(EARTH_ITRF93, EARTH_ITRF00, epoch).unwrap())
-                .short()
-                .uvec_angle_rad();
-        max_93_vs_00_mas = max_93_vs_00_mas.max(ang_93_00_rad.to_degrees() * 3_600_000.0);
-
-        let (_, ang_00_20_rad) =
-            Quaternion::from(almanac.rotate(EARTH_ITRF00, EARTH_ITRF20, epoch).unwrap())
-                .short()
-                .uvec_angle_rad();
-        max_00_vs_20_mas = max_00_vs_20_mas.max(ang_00_20_rad.to_degrees() * 3_600_000.0);
     }
 
     println!("Max 2022 rotation angle ITRF93 vs ITRF20: {max_93_vs_20_mas:.4} mas");
-    println!("Max 2022 rotation angle ITRF93 vs ITRF00: {max_93_vs_00_mas:.4} mas");
-    println!("Max 2022 rotation angle ITRF00 vs ITRF20: {max_00_vs_20_mas:.4} mas");
 
-    // ITRF93 vs modern ITRF2000/ITRF2020 differ by O(1-50 mas) (~cm to ~1 m at Earth's surface),
-    // NOT arcseconds or degrees — confirming sign conventions, time scales, and frame bias are exact.
+    // ITRF93 vs ITRF2020 differ by ~6-7 mas in 2022 (~20 cm on Earth's surface), matching
+    // Altamimi's official IGN Helmert transformation parameters.
     assert!(
-        max_93_vs_20_mas > 0.1 && max_93_vs_20_mas < 200.0,
+        max_93_vs_20_mas > 1.0 && max_93_vs_20_mas < 25.0,
         "ITRF93 vs ITRF20 angular difference out of expected range: {max_93_vs_20_mas:.4} mas"
-    );
-    assert!(
-        max_93_vs_00_mas > 0.1 && max_93_vs_00_mas < 200.0,
-        "ITRF93 vs ITRF00 angular difference out of expected range: {max_93_vs_00_mas:.4} mas"
-    );
-    // ITRF00 (IAU 2000A) and ITRF20 (IAU 2006/2000A) agree much more closely (~sub-mas to few mas).
-    assert!(
-        max_00_vs_20_mas > 0.001 && max_00_vs_20_mas < 10.0,
-        "ITRF00 vs ITRF20 angular difference out of expected range: {max_00_vs_20_mas:.4} mas"
     );
 }

@@ -6,7 +6,7 @@ edition = { workspace = true }
 homepage = { workspace = true }
 license = { workspace = true }
 repository = { workspace = true }
-description = "Dedicated CLI to build high-precision ITRF2000 and ITRF2020 Earth BPC kernels from IERS and IGN EOP files"
+description = "Dedicated CLI to build high-precision ITRF2020 Earth BPC kernels from IERS EOP files"
 
 [dependencies]
 anise = { workspace = true }
@@ -17,7 +17,7 @@ log = { workspace = true }
 nalgebra = { workspace = true }
 pretty_env_logger = { workspace = true }
 rayon = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11"
 snafu = { workspace = true }
 sofars = "0.6.1"
 zerocopy = { workspace = true }

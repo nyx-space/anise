@@ -14,7 +14,7 @@ use std::env::{set_var, var};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anise_eop::{EopError, EopFormat, EopSeries, ItrfModel, build_earth_bpc};
+use anise_eop::{EARTH_ITRF20_FILE_PREFIX, EopError, EopFormat, EopSeries, build_earth_bpc};
 use clap::{Parser, Subcommand};
 use hifitime::Epoch;
 use log::info;
@@ -27,7 +27,7 @@ const LOG_VAR: &str = "ANISE_LOG";
 #[clap(
     name = "anise-eop",
     author = "Rabotin, Nyx Space <https://nyxspace.com>",
-    about = "Build high-precision ITRF2000 and ITRF2020 Earth BPC kernels from IERS finals2000A and IGN/IERS EOP C04 files"
+    about = "Build high-precision ITRF2020 Earth BPC kernels from IERS finals2000A (or IGN/IERS EOP C04) files"
 )]
 struct Cli {
     #[clap(subcommand)]
@@ -36,15 +36,12 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Build a high-precision Earth BPC kernel from an IERS finals2000A or IGN/IERS EOP C04 file.
+    /// Build a high-precision ITRF2020 Earth BPC kernel (frame ID 30020, IAU 2006/2000A CIO theory)
+    /// from an IERS finals2000A or IGN/IERS EOP C04 file.
     Build {
         /// Path to the primary EOP input file (IERS finals2000A.all or IGN/IERS eopc04.1962-now).
         #[arg(short, long)]
         input: PathBuf,
-
-        /// Terrestrial reference frame model / SOFA theory to build (`itrf00`/`itrf2000` or `itrf20`/`itrf2020`).
-        #[arg(short, long, value_enum)]
-        model: ItrfModel,
 
         /// Input file format (defaults to auto-detection of IERS finals2000A vs IGN/IERS eopc04).
         #[arg(short, long, value_enum, default_value_t = EopFormat::Auto)]
@@ -59,12 +56,12 @@ enum Action {
         #[arg(short, long, conflicts_with = "output_dir")]
         output: Option<PathBuf>,
 
-        /// Output directory; automatically names the kernel `earth_itrf{2000|2020}_YYYYMMDD.bpc`
+        /// Output directory; automatically names the kernel `earth_itrf2020_YYYYMMDD.bpc`
         /// using the last definitive (non-predictive) UTC date in the primary source.
         #[arg(long, conflicts_with = "output")]
         output_dir: Option<PathBuf>,
 
-        /// When using --output-dir, also write `earth_itrf{2000|2020}_latest.bpc`.
+        /// When using --output-dir, also write `earth_itrf2020_latest.bpc`.
         #[arg(long, requires = "output_dir")]
         also_latest: bool,
 
@@ -174,7 +171,6 @@ fn main() -> Result<(), EopError> {
         }
         Action::Build {
             input,
-            model,
             format,
             extend_with,
             output,
@@ -192,9 +188,9 @@ fn main() -> Result<(), EopError> {
                 eop.extend_with(&ext);
             }
 
-            let bpc = build_earth_bpc(&eop, model, start, end, degree, interval_s, None)?;
+            let bpc = build_earth_bpc(&eop, start, end, degree, interval_s, None)?;
             let stamp = eop.last_definitive_yyyymmdd();
-            let dated_name = format!("{}_{}.bpc", model.file_prefix(), stamp);
+            let dated_name = format!("{EARTH_ITRF20_FILE_PREFIX}_{stamp}.bpc");
 
             let primary_path = match (output, &output_dir) {
                 (Some(path), None) => path,
@@ -226,7 +222,7 @@ fn main() -> Result<(), EopError> {
             }
 
             if also_latest && let Some(dir) = &output_dir {
-                let latest_path = dir.join(format!("{}_latest.bpc", model.file_prefix()));
+                let latest_path = dir.join(format!("{EARTH_ITRF20_FILE_PREFIX}_latest.bpc"));
                 fs::write(&latest_path, &bpc.bytes).context(anise_eop::eop::IoSnafu {
                     action: format!("writing latest BPC {}", latest_path.display()),
                 })?;

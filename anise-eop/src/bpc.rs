@@ -10,13 +10,12 @@
 
 use std::f64::consts::{PI, TAU};
 
-use anise::constants::orientations::{ECLIPJ2000, ITRF00, ITRF20, J2000_TO_ECLIPJ2000_ANGLE_RAD};
+use anise::constants::orientations::{ECLIPJ2000, ITRF20, J2000_TO_ECLIPJ2000_ANGLE_RAD};
 use anise::math::Matrix3;
 use anise::math::rotation::r1;
 use anise::naif::BPC;
 use anise::naif::daf::{FileRecord, NAIFRecord, NameRecord, RCRD_LEN, SummaryRecord};
 use anise::naif::pck::BPCSummaryRecord;
-use clap::ValueEnum;
 use hifitime::{Epoch, TimeUnits, Unit};
 use log::info;
 use rayon::prelude::*;
@@ -32,95 +31,53 @@ const WORDS_PER_RECORD: usize = RCRD_LEN / core::mem::size_of::<f64>();
 /// Number of usable comment characters per 1024-byte NAIF DAF comment record.
 const COMMENT_CHARS_PER_RECORD: usize = 1000;
 
-/// Earth Terrestrial Reference Frame model and corresponding SOFA CIO precession-nutation theory.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
-pub enum ItrfModel {
-    /// ITRF2000 frame (`ITRF00`, ID 30000) using SOFA IAU 2000A CIO-based precession-nutation (`xys00a`).
-    #[value(alias = "itrf2000")]
-    Itrf00,
-    /// ITRF2020 frame (`ITRF20`, ID 30020) using SOFA IAU 2006/2000A CIO-based precession-nutation (`xys06a`).
-    #[value(alias = "itrf2020")]
-    Itrf20,
+/// File prefix used for published Nyx Space ITRF2020 Earth BPC kernels.
+pub const EARTH_ITRF20_FILE_PREFIX: &str = "earth_itrf2020";
+const FRAME_NAME: &str = "ITRF20";
+const THEORY_DESCRIPTION: &str =
+    "IAU 2006/2000A CIO-based precession-nutation (SOFA xys06a + c2ixys + era00 + pom00 + c2tcio)";
+
+/// Computes the exact GCRS (ICRS) -> ITRS (ITRF2020) 3x3 rotation matrix using SOFA IAU 2006/2000A
+/// CIO-based routines with interpolated EOP corrections (`xp`, `yp`, `UT1-TAI`, `dX`, `dY`).
+pub fn celestial_to_terrestrial(epoch: Epoch, eop: &EopSeries) -> Matrix3 {
+    // Two-part TT Julian Date (matches ANISE's sofa_tt_jd_parts convention).
+    let jde_tt = epoch.to_jde_tt_duration();
+    let tt1 = jde_tt.to_unit(Unit::Day).trunc();
+    let tt2 = (jde_tt - Unit::Day * tt1).to_unit(Unit::Day);
+
+    // Interpolate EOPs on continuous TAI seconds (no leap-second jumps).
+    let (xp_rad, yp_rad, ut1_minus_tai_s, dx_rad, dy_rad) = eop.interpolate(epoch);
+
+    // Two-part UT1 Julian Date: UT1 = TAI + (UT1 - TAI).
+    let jde_ut1 = epoch.to_jde_tai_duration() + ut1_minus_tai_s.seconds();
+    let ut1a = jde_ut1.to_unit(Unit::Day).trunc();
+    let ut1b = (jde_ut1 - Unit::Day * ut1a).to_unit(Unit::Day);
+
+    // CIP coordinates (X, Y) and CIO locator s under the IAU 2006/2000A model.
+    let (x_model, y_model, s) = sofars::pnp::xys06a(tt1, tt2);
+
+    // Apply observed celestial pole offsets dX, dY (in radians).
+    let rc2i = sofars::pnp::c2ixys(x_model + dx_rad, y_model + dy_rad, s);
+    let era = sofars::erst::era00(ut1a, ut1b);
+    let sp = sofars::pnp::sp00(tt1, tt2);
+    let rpom = sofars::pnp::pom00(xp_rad, yp_rad, sp);
+    let rc2t = sofars::pnp::c2tcio(&rc2i, era, &rpom);
+
+    // SOFA returns row-major [[f64; 3]; 3]; nalgebra::Matrix3::new is also row-major.
+    Matrix3::new(
+        rc2t[0][0], rc2t[0][1], rc2t[0][2], rc2t[1][0], rc2t[1][1], rc2t[1][2], rc2t[2][0],
+        rc2t[2][1], rc2t[2][2],
+    )
 }
 
-impl ItrfModel {
-    pub const fn frame_id(self) -> i32 {
-        match self {
-            Self::Itrf00 => ITRF00,
-            Self::Itrf20 => ITRF20,
-        }
-    }
-
-    pub const fn frame_name(self) -> &'static str {
-        match self {
-            Self::Itrf00 => "ITRF00",
-            Self::Itrf20 => "ITRF20",
-        }
-    }
-
-    pub const fn file_prefix(self) -> &'static str {
-        match self {
-            Self::Itrf00 => "earth_itrf2000",
-            Self::Itrf20 => "earth_itrf2020",
-        }
-    }
-
-    pub const fn theory_description(self) -> &'static str {
-        match self {
-            Self::Itrf00 => {
-                "IAU 2000A CIO-based precession-nutation (SOFA xys00a + c2ixys + era00 + pom00 + c2tcio)"
-            }
-            Self::Itrf20 => {
-                "IAU 2006/2000A CIO-based precession-nutation (SOFA xys06a + c2ixys + era00 + pom00 + c2tcio)"
-            }
-        }
-    }
-
-    /// Computes the exact GCRS (ICRS) -> ITRS 3x3 rotation matrix using SOFA CIO-based routines
-    /// with interpolated EOP corrections (`xp`, `yp`, `UT1-TAI`, `dX`, `dY`).
-    pub fn celestial_to_terrestrial(self, epoch: Epoch, eop: &EopSeries) -> Matrix3 {
-        // Two-part TT Julian Date (matches ANISE's sofa_tt_jd_parts convention).
-        let jde_tt = epoch.to_jde_tt_duration();
-        let tt1 = jde_tt.to_unit(Unit::Day).trunc();
-        let tt2 = (jde_tt - Unit::Day * tt1).to_unit(Unit::Day);
-
-        // Interpolate EOPs on continuous TAI seconds (no leap-second jumps).
-        let (xp_rad, yp_rad, ut1_minus_tai_s, dx_rad, dy_rad) = eop.interpolate(epoch);
-
-        // Two-part UT1 Julian Date: UT1 = TAI + (UT1 - TAI).
-        let jde_ut1 = epoch.to_jde_tai_duration() + ut1_minus_tai_s.seconds();
-        let ut1a = jde_ut1.to_unit(Unit::Day).trunc();
-        let ut1b = (jde_ut1 - Unit::Day * ut1a).to_unit(Unit::Day);
-
-        // CIP coordinates (X, Y) and CIO locator s from the requested IAU model.
-        let (x_model, y_model, s) = match self {
-            Self::Itrf00 => sofars::pnp::xys00a(tt1, tt2),
-            Self::Itrf20 => sofars::pnp::xys06a(tt1, tt2),
-        };
-
-        // Apply observed celestial pole offsets dX, dY (in radians).
-        let rc2i = sofars::pnp::c2ixys(x_model + dx_rad, y_model + dy_rad, s);
-        let era = sofars::erst::era00(ut1a, ut1b);
-        let sp = sofars::pnp::sp00(tt1, tt2);
-        let rpom = sofars::pnp::pom00(xp_rad, yp_rad, sp);
-        let rc2t = sofars::pnp::c2tcio(&rc2i, era, &rpom);
-
-        // SOFA returns row-major [[f64; 3]; 3]; nalgebra::Matrix3::new is also row-major.
-        Matrix3::new(
-            rc2t[0][0], rc2t[0][1], rc2t[0][2], rc2t[1][0], rc2t[1][1], rc2t[1][2], rc2t[2][0],
-            rc2t[2][1], rc2t[2][2],
-        )
-    }
-}
-
-/// Builds a NAIF/ANISE Type 2 Chebyshev Binary Planetary Constants (BPC) kernel from an `EopSeries`.
+/// Builds a NAIF/ANISE Type 2 Chebyshev Binary Planetary Constants (BPC) kernel for `ITRF20`
+/// (orientation ID `30020`) from an `EopSeries`.
 ///
 /// The inertial base frame stored in the BPC is `ECLIPJ2000` (NAIF ID 17) rather than `ICRS` (ID 1)
 /// to stay ~23.44 deg away from the Z-X-Z Euler angle gimbal lock singularity at dec = 0, matching
 /// NAIF's own high-precision Earth BPC design.
 pub fn build_earth_bpc(
     eop: &EopSeries,
-    model: ItrfModel,
     start_epoch: Option<Epoch>,
     end_epoch: Option<Epoch>,
     degree: usize,
@@ -198,10 +155,7 @@ pub fn build_earth_bpc(
     let two_inv_m = 2.0 / (num_nodes as f64);
 
     info!(
-        "Fitting {} Type 2 Chebyshev records (degree {degree}, interval {interval_length_s:.0} s) for {} (ID {})...",
-        num_records,
-        model.frame_name(),
-        model.frame_id()
+        "Fitting {num_records} Type 2 Chebyshev records (degree {degree}, interval {interval_length_s:.0} s) for {FRAME_NAME} (ID {ITRF20})...",
     );
 
     // Fit every daily Chebyshev record in parallel.
@@ -215,7 +169,7 @@ pub fn build_earth_bpc(
 
             for &tau in &taus {
                 let epoch = Epoch::from_et_seconds(midpoint_et_s + radius_s * tau);
-                let rc2t = model.celestial_to_terrestrial(epoch, eop);
+                let rc2t = celestial_to_terrestrial(epoch, eop);
                 let m = rc2t * r1_neg_eps0;
 
                 // Extract Z-X-Z Euler angles for ANISE/SPICE convention:
@@ -290,10 +244,7 @@ pub fn build_earth_bpc(
     // EOT (0x04) terminator for full NAIF SPICE + ANISE compatibility).
     let (def_y, def_m, def_d) = eop.last_definitive_ymd;
     let mut comment_lines = vec![
-        format!(
-            "Binary High-Precision Earth PCK File ({}) - Nyx Space ANISE",
-            model.frame_name()
-        ),
+        format!("Binary High-Precision Earth PCK File ({FRAME_NAME}) - Nyx Space ANISE"),
         "================================================================".to_string(),
         String::new(),
         format!("Primary EOP source:        {}", eop.source),
@@ -313,13 +264,9 @@ pub fn build_earth_bpc(
             Epoch::from_et_seconds(actual_end_et_s)
         ),
         String::new(),
-        format!(
-            "Frame ID:                  {} ({})",
-            model.frame_id(),
-            model.frame_name()
-        ),
+        format!("Frame ID:                  {ITRF20} ({FRAME_NAME})"),
         format!("Inertial base frame ID:    {ECLIPJ2000} (ECLIPJ2000)"),
-        format!("Theory:                    {}", model.theory_description()),
+        format!("Theory:                    {THEORY_DESCRIPTION}"),
         format!(
             "Chebyshev fit:             degree {degree}, interval {interval_length_s:.1} s, {num_records} records"
         ),
@@ -355,7 +302,7 @@ pub fn build_earth_bpc(
     let last_data_word = first_data_word + seg_doubles.len() - 1;
     let free_addr = last_data_word + 1;
 
-    let internal_name = format!("Nyx Space ANISE {} Earth BPC", model.frame_name());
+    let internal_name = format!("Nyx Space ANISE {FRAME_NAME} Earth BPC");
     let mut file_rcrd = FileRecord::bpc(&internal_name);
     file_rcrd.forward = fwrd;
     file_rcrd.backward = fwrd;
@@ -371,7 +318,7 @@ pub fn build_earth_bpc(
     let bpc_summary = BPCSummaryRecord {
         start_epoch_et_s: start_et_s,
         end_epoch_et_s: actual_end_et_s,
-        frame_id: model.frame_id(),
+        frame_id: ITRF20,
         inertial_frame_id: ECLIPJ2000,
         data_type_i: PCK_TYPE2_CHEBYSHEV,
         start_idx: i32::try_from(first_data_word).map_err(|_| EopError::InvalidConfig {
@@ -389,7 +336,7 @@ pub fn build_earth_bpc(
         .copy_from_slice(bpc_summary.as_bytes());
 
     let mut name_record = NameRecord::blank();
-    let seg_name = format!("Earth PCK, {} Frame (Nyx Space)", model.frame_name());
+    let seg_name = format!("Earth PCK, {FRAME_NAME} Frame (Nyx Space)");
     name_record.set_nth_name(0, file_rcrd.summary_size(), &seg_name);
 
     let data_bytes = seg_doubles.as_bytes();
@@ -409,8 +356,7 @@ pub fn build_earth_bpc(
     bpc.set_crc32();
 
     info!(
-        "Built {} BPC ({} bytes, CRC32 0x{:08X}), coverage {} .. {}",
-        model.frame_name(),
+        "Built {FRAME_NAME} BPC ({} bytes, CRC32 0x{:08X}), coverage {} .. {}",
         bpc.bytes.len(),
         bpc.crc32(),
         Epoch::from_et_seconds(start_et_s),
