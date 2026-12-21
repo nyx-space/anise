@@ -1249,7 +1249,7 @@ impl Orbit {
     pub fn aop_deg(&self) -> PhysicsResult<f64> {
         let h = self.hvec()?;
         let n = Vector3::z().cross(&h);
-        if n.norm() == 0.0 && h.z != 0.0 && self.ecc()? >= ECC_EPSILON {
+        if n.norm() <= f64::EPSILON && h.z.abs() > f64::EPSILON && self.ecc()? >= ECC_EPSILON {
             // RAAN is zero for equatorial orbits. Preserve the direction of periapsis.
             let e = self.evec()?;
             let y = if h.z > 0.0 { e.y } else { -e.y };
@@ -1312,6 +1312,9 @@ impl Orbit {
     /// :rtype: float
     pub fn raan_deg(&self) -> PhysicsResult<f64> {
         let n = Vector3::new(0.0, 0.0, 1.0).cross(&self.hvec()?);
+        if n.norm() <= f64::EPSILON {
+            return Ok(0.0);
+        }
         let cos_raan = n[0] / n.norm();
         let raan = cos_raan.acos();
         if raan.is_nan() {

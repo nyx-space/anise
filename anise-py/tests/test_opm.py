@@ -89,5 +89,7 @@ def test_build_opm_and_add_maneuver(tmp_path, frame, token):
 
 def test_local_frame_constructor():
     assert LocalFrame("VNC") == LocalFrame.VNC
+    assert LocalFrame("VNC_ROTATING") == LocalFrame.VNC
+    assert LocalFrame("RSW_ROTATING") == LocalFrame.RIC
     with pytest.raises(ValueError):
         LocalFrame("invalid")

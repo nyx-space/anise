@@ -120,12 +120,14 @@ impl core::str::FromStr for LocalFrame {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_uppercase().as_str() {
             "INERTIAL" => Ok(Self::Inertial),
-            "RIC" | "RSW" | "RTN" => Ok(Self::RIC),
+            "RIC" | "RSW" | "RTN" | "RIC_ROTATING" | "RSW_ROTATING" | "RTN_ROTATING" => {
+                Ok(Self::RIC)
+            }
             "RCN" => Ok(Self::RCN),
-            "VNC" => Ok(Self::VNC),
-            "TNW" => Ok(Self::TNW),
-            "NTW" => Ok(Self::NTW),
-            "LVLH" => Ok(Self::LVLH),
+            "VNC" | "VNC_ROTATING" => Ok(Self::VNC),
+            "TNW" | "TNW_ROTATING" => Ok(Self::TNW),
+            "NTW" | "NTW_ROTATING" => Ok(Self::NTW),
+            "LVLH" | "LVLH_ROTATING" => Ok(Self::LVLH),
             "EQW" | "EQW_INERTIAL" => Ok(Self::EQW),
             "PQW" | "PQW_INERTIAL" => Ok(Self::PQW),
             "RIC_INERTIAL" | "RSW_INERTIAL" | "RTN_INERTIAL" => Ok(Self::RICInertial),
