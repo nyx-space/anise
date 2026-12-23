@@ -162,7 +162,7 @@ impl Almanac {
         let rho_tx_frame = rx_in_tx_frame.radius_km - tx.radius_km;
 
         // Compute the range-rate \dot ρ. The transmitter is an arbitrary state, so its own
-        // velocity has to be removed to get the velocity of rx relative to tx.
+        // velocity has to be removed to compute the relative velocity.
         let rho_dot_tx_frame = rx_in_tx_frame.velocity_km_s - tx.velocity_km_s;
         let range_rate_km_s = rho_tx_frame.dot(&rho_dot_tx_frame) / rho_tx_frame.norm();
 
@@ -317,7 +317,11 @@ mod ut_aer {
         let swapped = almanac
             .azimuth_elevation_range_sez(tx, rx, None, None)
             .unwrap();
-        assert_abs_diff_eq!(swapped.range_rate_km_s, aer.range_rate_km_s, epsilon = 1e-12);
+        assert_abs_diff_eq!(
+            swapped.range_rate_km_s,
+            aer.range_rate_km_s,
+            epsilon = 1e-12
+        );
     }
 
     #[test]
