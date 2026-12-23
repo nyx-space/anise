@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anise::constants::orientations::{ECLIPJ2000, ITRF20};
+use anise::prelude::NAIFSummaryRecord;
 use anise_eop::{EARTH_ITRF20_FILE_PREFIX, EopError, EopFormat, EopSeries, build_earth_bpc};
 use clap::{Parser, Subcommand};
 use hifitime::Epoch;
@@ -328,8 +329,14 @@ fn main() -> Result<(), EopError> {
             let summary = bpc
                 .data_summaries(None)
                 .context(anise_eop::eop::BpcBuildSnafu)?;
-            let start_epoch = summary[0].start_epoch();
-            let stop_epoch = summary[0].end_epoch();
+            let (start_epoch, stop_epoch) = match (summary.first(), summary.last()) {
+                (Some(first), Some(last)) => (first.start_epoch(), last.end_epoch()),
+                _ => {
+                    return Err(EopError::InvalidConfig {
+                        details: "built BPC contains no data segments".to_string(),
+                    });
+                }
+            };
             let created_at_utc = Epoch::now()
                 .map(|e| e.to_rfc3339())
                 .unwrap_or_else(|_| "unknown".to_string());
