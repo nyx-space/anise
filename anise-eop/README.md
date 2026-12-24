@@ -5,6 +5,7 @@ CLI tool to build high-precision ITRF2020 Earth BPC kernels (orientation ID `300
 ## Building a BPC kernel with `.comments.toml`
 
 ```bash
+curl -fsSL --retry 3 --retry-delay 5 -o eop_data/finals2000A.all "https://datacenter.iers.org/data/9/finals2000A.all" && \
 cargo run --release -p anise-eop -- build \
   --input eop_data/finals2000A.all \
   --format iers \
@@ -13,7 +14,7 @@ cargo run --release -p anise-eop -- build \
   --write-cmt
 ```
 
-Each generated `.bpc` file is accompanied by a TOML commentary sidecar (`<stem>.comments.toml`) containing `[metadata]`, `[coverage]`, `[checksums]` (`sha256`, `crc32`, `crc32_dec`), `[[sources]]` (with `source_sha256`), and `[notes]` (Markdown `description`).
+Each generated `.bpc` file is accompanied by a TOML commentary sidecar (`<stem>.comments.toml`) containing `[metadata]`, `[coverage]`, `[checksums]` (`sha256`, `crc32`, `crc32_dec`), `[source]` (with `source_sha256` and `downloaded_on`), `[notes]` (Markdown `description` covering methodology, intended usage, and limitations), and `[validation]` (out-of-sample Chebyshev fitting error and boundary continuity metrics).
 
 ## Verifying a downloaded BPC SHA-256
 

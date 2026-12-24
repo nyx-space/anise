@@ -71,7 +71,7 @@ jobs:
             --also-latest \
             --write-cmt \
             --source-url "${{ steps.download-eop.outputs.source_url }}" \
-            --source-downloaded-at "${{ steps.download-eop.outputs.downloaded_at_utc }}" \
+            --downloaded-on "${{ steps.download-eop.outputs.downloaded_at_utc }}" \
             --contact "christopher.rabotin+anise-itrf2020@gmail.com"
 
           ls -lh dist/pck/
