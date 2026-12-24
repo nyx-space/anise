@@ -199,7 +199,7 @@ dated_filename = "{dated_filename}"
 created_by = "anise-eop (Nyx Space ANISE v{version})"
 created_at = "{created_at_utc}"
 contact = "{contact}"
-fortan_free_since = "2021"
+fortran_free_since = "2021"
 fecit = "CBR — ante machinas-cogitantes, manu hominis, amore artis, ex nocte ad caelum navigandum."
 
 [coverage]
