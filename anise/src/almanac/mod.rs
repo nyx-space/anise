@@ -216,7 +216,7 @@ impl Almanac {
             });
         }
 
-        let path_str = path.map_or_else(|| None, |p| Some(p.to_string()));
+        let path_str = path.map(|p| p.to_string());
 
         // Load the header only
         if let Some(file_record_bytes) = bytes.get(..FileRecord::SIZE) {
