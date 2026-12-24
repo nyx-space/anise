@@ -52,7 +52,7 @@ impl Instrument {
 
         Ok(Self {
             q_to_i,
-            offset_i: translation,
+            offset_i_km: translation,
             fov,
         })
     }
@@ -70,15 +70,15 @@ impl Instrument {
     }
     /// :rtype: np.array
     #[getter]
-    fn get_offset_i<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
-        to_numpy_array(self.offset_i, py)
+    fn get_offset_i_km<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        to_numpy_array(self.offset_i_km, py)
     }
     // setters
 
-    /// :type offset_i: numpy.array
+    /// :type offset_i_km: numpy.array
     #[setter]
-    fn set_offset_i<'py>(&mut self, offset_i: PyReadonlyArray1<'py, f64>) -> PyResult<()> {
-        self.offset_i = to_vec3(offset_i, "mounting_translation")?;
+    fn set_offset_i_km<'py>(&mut self, offset_i_km: PyReadonlyArray1<'py, f64>) -> PyResult<()> {
+        self.offset_i_km = to_vec3(offset_i_km, "mounting_translation")?;
         Ok(())
     }
 

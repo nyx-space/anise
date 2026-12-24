@@ -77,8 +77,8 @@ pub struct Instrument {
     pub q_to_i: EulerParameter,
 
     /// The translation offset from the Parent Frame origin (CoM) to the instrument origin.
-    /// (The "Lever Arm").
-    pub offset_i: Vector3,
+    /// (The "Lever Arm"), in km.
+    pub offset_i_km: Vector3,
 
     /// The geometric definition of the field of view.
     pub fov: FovShape,
@@ -104,10 +104,11 @@ impl Instrument {
         // Quaternion to rotate from the sc_state orientation to instrument.
         let q_n_to_i = (self.q_to_i * q_sc_to_b)?;
 
-        let offset_i = q_sc_to_b.conjugate() * self.offset_i;
+        // Lever arm rotated into the frame of the sc_state.
+        let offset_n_km = q_sc_to_b.conjugate() * self.offset_i_km;
 
         // Usurp the sc_state as the position of the instrument in the inertial frame
-        sc_state.radius_km += offset_i;
+        sc_state.radius_km += offset_n_km;
 
         Ok((q_n_to_i, sc_state))
     }
@@ -343,13 +344,15 @@ impl DataSetT for Instrument {
 
 impl fmt::Display for Instrument {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.offset_i.norm_squared() < f64::EPSILON {
+        if self.offset_i_km.norm_squared() < f64::EPSILON {
             write!(f, "FOV of {}\tRotation: {}", self.fov, self.q_to_i)
         } else {
+            // Stored in km, but most instruments are less than a meter away from the center of mass.
+            let offset_i_m = self.offset_i_km * 1e3;
             write!(
                 f,
-                "FOV of {}\tRotation: {}\tTranslation: [{}, {}, {}] km",
-                self.fov, self.q_to_i, self.offset_i.x, self.offset_i.y, self.offset_i.z
+                "FOV of {}\tRotation: {}\tTranslation: [{:1.6}, {:1.6}, {:1.6}] m",
+                self.fov, self.q_to_i, offset_i_m.x, offset_i_m.y, offset_i_m.z
             )
         }
     }
@@ -400,7 +403,7 @@ mod ut_instrument {
         // Frames: 0=Inertial, 1=Body.
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 10.0,
             },
@@ -449,7 +452,7 @@ mod ut_instrument {
         // X_Half = 20 deg, Y_Half = 5 deg.
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Rectangular {
                 x_half_angle_deg: 20.0,
                 y_half_angle_deg: 5.0,
@@ -513,7 +516,7 @@ mod ut_instrument {
 
         let instrument = Instrument {
             q_to_i: mounting_rot,
-            offset_i: lever_arm_body,
+            offset_i_km: lever_arm_body,
             fov: FovShape::Conical {
                 half_angle_deg: 5.0,
             },
@@ -562,7 +565,7 @@ mod ut_instrument {
         // Ensure error is returned if frames don't chain
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 2), // Body(1) -> Inst(2)
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 1.0,
             },
@@ -593,7 +596,7 @@ mod ut_instrument {
 
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 10.0,
             },
@@ -652,7 +655,7 @@ mod ut_instrument {
         let instrument = Instrument {
             // Rotated 90 deg about Z: Inst X -> Body Y
             q_to_i: EulerParameter::about_z(core::f64::consts::FRAC_PI_2, 1, 2),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Rectangular {
                 x_half_angle_deg: 20.0, // Wide
                 y_half_angle_deg: 5.0,  // Narrow
@@ -709,7 +712,7 @@ mod ut_instrument {
 
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 10.0,
             },
@@ -735,7 +738,7 @@ mod ut_instrument {
     fn test_display_on_one_line() {
         let mut instrument = Instrument {
             q_to_i: EulerParameter::identity(-1, -2),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 5.0,
             },
@@ -746,7 +749,9 @@ mod ut_instrument {
              [w = 1.000000, 0.000000, 0.000000, 0.000000]"
         );
 
-        instrument.offset_i = Vector3::new(1e-3, 2e-3, -5e-4);
-        assert!(format!("{instrument}").ends_with("\tTranslation: [0.001, 0.002, -0.0005] km"));
+        instrument.offset_i_km = Vector3::new(1e-3, 2e-3, -5e-4);
+        assert!(
+            format!("{instrument}").ends_with("\tTranslation: [1.000000, 2.000000, -0.500000] m")
+        );
     }
 }

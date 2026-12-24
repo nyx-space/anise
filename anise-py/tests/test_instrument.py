@@ -89,8 +89,8 @@ def test_instrument_print():
     )
     assert repr(instrument).startswith(str(instrument))
 
-    instrument.offset_i = np.array([1e-3, 2e-3, -5e-4])
-    assert str(instrument).endswith("\tTranslation: [0.001, 0.002, -0.0005] km")
+    instrument.offset_i_km = np.array([1e-3, 2e-3, -5e-4])
+    assert str(instrument).endswith("\tTranslation: [1.000000, 2.000000, -0.500000] m")
 
 
 if __name__ == "__main__":

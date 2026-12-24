@@ -45,7 +45,7 @@ class Instrument:
     Notations: frame N is inertial; frame B is body; frame I is instrument."""
 
     fov: FovShape
-    offset_i: numpy.ndarray
+    offset_i_km: numpy.ndarray
     q_to_i: rotation.Quaternion
 
     def __new__(

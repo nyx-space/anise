@@ -30,7 +30,7 @@ fn almanac() -> Almanac {
         q_to_i,
 
         // Assume camera is at the center of mass for the test
-        offset_i: Vector3::zeros(),
+        offset_i_km: Vector3::zeros(),
 
         // A reasonable "Wide Angle" Nav Cam FOV
         fov: FovShape::Rectangular {
