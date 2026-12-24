@@ -115,3 +115,9 @@ class Instrument:
         NOTE: This call will return an error if the reference frames are not adequate.
         Example:
         - If the mounting quaterion (q_to_i) frame does not match in sc_attitude_to_body "to" frame IDs"""
+
+    def __repr__(self) -> str:
+        """Return repr(self)."""
+
+    def __str__(self) -> str:
+        """Return str(self)."""

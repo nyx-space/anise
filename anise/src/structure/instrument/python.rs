@@ -93,4 +93,12 @@ impl Instrument {
     fn set_fov(&mut self, fov: FovShape) {
         self.fov = fov;
     }
+
+    fn __str__(&self) -> String {
+        format!("{self}")
+    }
+
+    fn __repr__(&self) -> String {
+        format!("{self} (@{self:p})")
+    }
 }

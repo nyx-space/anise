@@ -348,8 +348,8 @@ impl fmt::Display for Instrument {
         } else {
             write!(
                 f,
-                "FOV of {}\tRotation: {}\tTranslation: {}",
-                self.fov, self.q_to_i, self.offset_i
+                "FOV of {}\tRotation: {}\tTranslation: [{}, {}, {}] km",
+                self.fov, self.q_to_i, self.offset_i.x, self.offset_i.y, self.offset_i.z
             )
         }
     }
@@ -729,5 +729,24 @@ mod ut_instrument {
             0,
             "Should return empty footprint when looking away"
         );
+    }
+
+    #[test]
+    fn test_display_on_one_line() {
+        let mut instrument = Instrument {
+            q_to_i: EulerParameter::identity(-1, -2),
+            offset_i: Vector3::zeros(),
+            fov: FovShape::Conical {
+                half_angle_deg: 5.0,
+            },
+        };
+        assert_eq!(
+            format!("{instrument}"),
+            "FOV of Conical { half_angle_deg: 5.0 }\tRotation: Euler Parameter -1 -> -2 = \
+             [w = 1.000000, 0.000000, 0.000000, 0.000000]"
+        );
+
+        instrument.offset_i = Vector3::new(1e-3, 2e-3, -5e-4);
+        assert!(format!("{instrument}").ends_with("\tTranslation: [0.001, 0.002, -0.0005] km"));
     }
 }
