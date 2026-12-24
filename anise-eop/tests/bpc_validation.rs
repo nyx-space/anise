@@ -8,11 +8,16 @@
  * Documentation: https://nyxspace.com/
  */
 
+use std::process::Command;
+
 use anise::constants::frames::{EARTH_ITRF20, EARTH_ITRF93, GCRF};
 use anise::constants::usual_planetary_constants::MEAN_EARTH_ANGULAR_VELOCITY_DEG_S;
 use anise::math::rotation::Quaternion;
 use anise::prelude::{Almanac, BPC, Epoch};
-use anise_eop::{EopFormat, EopSeries, build_earth_bpc, celestial_to_terrestrial};
+use anise_eop::{
+    DEFAULT_VALIDATION_SAMPLES_PER_RECORD, EopFormat, EopSeries, VALIDATION_REFERENCE_MODEL,
+    build_earth_bpc, celestial_to_terrestrial, validate_earth_bpc,
+};
 use hifitime::{TimeSeries, TimeUnits};
 
 #[test]
@@ -227,4 +232,204 @@ fn compare_itrf20_against_naif_itrf93() {
         max_93_vs_20_mas > 1.0 && max_93_vs_20_mas < 25.0,
         "ITRF93 vs ITRF20 angular difference out of expected range: {max_93_vs_20_mas:.4} mas"
     );
+}
+
+#[test]
+fn validate_earth_bpc_reports_accurate_metrics_and_handles_edge_cases() {
+    let iers = EopSeries::from_file("tests/data/finals2000A_2022.all", EopFormat::Iers).unwrap();
+    let start = Epoch::from_gregorian_utc_hms(2022, 1, 10, 0, 0, 0);
+    let end = Epoch::from_gregorian_utc_hms(2022, 1, 20, 0, 0, 0);
+
+    let bpc = build_earth_bpc(&iers, Some(start), Some(end), 15, 86_400.0, None).unwrap();
+
+    // Reject samples_per_record < 2.
+    assert!(validate_earth_bpc(&bpc, &iers, 1).is_err());
+
+    let report = validate_earth_bpc(&bpc, &iers, DEFAULT_VALIDATION_SAMPLES_PER_RECORD).unwrap();
+    assert_eq!(report.reference_model, VALIDATION_REFERENCE_MODEL);
+    assert_eq!(report.num_records, 10);
+    assert_eq!(
+        report.samples_per_record,
+        DEFAULT_VALIDATION_SAMPLES_PER_RECORD
+    );
+    assert_eq!(
+        report.total_samples,
+        10 * DEFAULT_VALIDATION_SAMPLES_PER_RECORD
+    );
+    assert!(report.rms_error_deg.is_finite() && report.rms_error_deg >= 0.0);
+    assert!(report.p95_error_deg.is_finite() && report.p95_error_deg >= 0.0);
+    assert!(report.max_error_deg.is_finite() && report.max_error_deg >= report.p95_error_deg);
+    assert!(report.max_error_deg >= report.rms_error_deg);
+    assert!(
+        report.max_error_deg < 3e-9,
+        "max fitting error unexpectedly large: {:.3e} deg",
+        report.max_error_deg
+    );
+    assert!(
+        report.max_surface_error_m < 5e-4,
+        "max equatorial surface error unexpectedly large: {:.3e} m",
+        report.max_surface_error_m
+    );
+    assert!(
+        (report.max_surface_error_m - report.max_error_deg.to_radians() * 6_378_137.0).abs()
+            < 1e-15
+    );
+    assert!(
+        report.max_boundary_discontinuity_deg < 3e-9,
+        "max boundary discontinuity unexpectedly large: {:.3e} deg",
+        report.max_boundary_discontinuity_deg
+    );
+    assert!(report.max_boundary_discontinuity_epoch.is_some());
+    assert!(
+        report.max_boundary_rate_discontinuity_deg_s < 1e-10,
+        "max boundary rate discontinuity unexpectedly large: {:.3e} deg/s",
+        report.max_boundary_rate_discontinuity_deg_s
+    );
+
+    // Single-record BPC has no internal boundaries.
+    let end_1d = Epoch::from_gregorian_utc_hms(2022, 1, 11, 0, 0, 0);
+    let bpc_1d = build_earth_bpc(&iers, Some(start), Some(end_1d), 15, 86_400.0, None).unwrap();
+    let report_1d = validate_earth_bpc(&bpc_1d, &iers, 5).unwrap();
+    assert_eq!(report_1d.num_records, 1);
+    assert_eq!(report_1d.total_samples, 5);
+    assert_eq!(report_1d.max_boundary_discontinuity_deg, 0.0);
+    assert!(report_1d.max_boundary_discontinuity_epoch.is_none());
+    assert_eq!(report_1d.max_boundary_rate_discontinuity_deg_s, 0.0);
+}
+
+#[test]
+fn cli_write_cmt_includes_expanded_notes_and_trailing_validation_section() {
+    let out_dir = std::env::temp_dir().join(format!("anise_eop_cmt_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out_dir);
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let bpc_path = out_dir.join("test_itrf2020.bpc");
+
+    let status = Command::new(env!("CARGO_BIN_EXE_anise-eop"))
+        .args([
+            "build",
+            "--input",
+            "tests/data/finals2000A_2022.all",
+            "--format",
+            "iers",
+            "--start",
+            "2022-01-10T00:00:00 UTC",
+            "--end",
+            "2022-01-15T00:00:00 UTC",
+            "--output",
+            bpc_path.to_str().unwrap(),
+            "--write-cmt",
+        ])
+        .status()
+        .expect("failed to execute anise-eop binary");
+    assert!(status.success(), "anise-eop build exited with {status}");
+
+    let cmt_path = out_dir.join("test_itrf2020.comments.toml");
+    let cmt = std::fs::read_to_string(&cmt_path).expect("missing .comments.toml");
+
+    // Verify single [source] table with downloaded_on (no [[sources]] array).
+    assert!(cmt.contains("[source]\n"), "missing [source] table");
+    assert!(
+        !cmt.contains("[[sources]]"),
+        "unexpected [[sources]] array in .comments.toml"
+    );
+    assert!(
+        cmt.contains("downloaded_on = \""),
+        "missing downloaded_on in [source]"
+    );
+
+    // Verify explicit --downloaded-on flag (ISO 8601 Z input) is formatted in UTC.
+    let explicit_bpc_path = out_dir.join("test_itrf2020_explicit.bpc");
+    let explicit_status = Command::new(env!("CARGO_BIN_EXE_anise-eop"))
+        .args([
+            "build",
+            "--input",
+            "tests/data/finals2000A_2022.all",
+            "--format",
+            "iers",
+            "--start",
+            "2022-01-10T00:00:00 UTC",
+            "--end",
+            "2022-01-11T00:00:00 UTC",
+            "--output",
+            explicit_bpc_path.to_str().unwrap(),
+            "--downloaded-on",
+            "2026-12-23T06:00:00Z",
+            "--write-cmt",
+        ])
+        .status()
+        .expect("failed to execute anise-eop binary");
+    assert!(explicit_status.success());
+    let explicit_cmt =
+        std::fs::read_to_string(out_dir.join("test_itrf2020_explicit.comments.toml")).unwrap();
+    assert!(
+        explicit_cmt.contains("downloaded_on = \"2026-12-23T06:00:00 UTC\""),
+        "unexpected downloaded_on in explicit .comments.toml:\n{explicit_cmt}"
+    );
+
+    // Verify expanded [notes] sections.
+    assert!(
+        cmt.contains("## Methodology"),
+        "missing Methodology heading"
+    );
+    assert!(
+        cmt.contains("IAU 2006/2000A"),
+        "missing IAU 2006/2000A detail"
+    );
+    assert!(
+        cmt.contains("(dX, dY)"),
+        "missing celestial pole offsets detail"
+    );
+    assert!(
+        cmt.contains("## Intended Usage"),
+        "missing Intended Usage heading"
+    );
+    assert!(cmt.contains("Doppler"), "missing Doppler mention");
+    assert!(
+        cmt.contains("## Limitations"),
+        "missing Limitations heading"
+    );
+    assert!(
+        cmt.contains("tectonic plate motion"),
+        "missing tectonic plate motion caveat"
+    );
+    assert!(
+        cmt.contains("solid Earth tides"),
+        "missing solid Earth tides caveat"
+    );
+    assert!(
+        cmt.contains("ocean loading"),
+        "missing ocean loading caveat"
+    );
+
+    // Verify [validation] is the final TOML section and contains all expected keys.
+    let notes_pos = cmt.find("[notes]").expect("missing [notes] section");
+    let val_pos = cmt
+        .find("[validation]")
+        .expect("missing [validation] section");
+    assert!(
+        val_pos > notes_pos,
+        "[validation] must appear after [notes]"
+    );
+    let val_section = &cmt[val_pos..];
+    for key in [
+        "reference_model =",
+        "num_records = 5",
+        "samples_per_record = 37",
+        "total_samples = 185",
+        "rms_error_deg =",
+        "p95_error_deg =",
+        "max_error_deg =",
+        "max_error_epoch =",
+        "max_surface_error_m =",
+        "max_boundary_discontinuity_deg =",
+        "max_boundary_discontinuity_epoch =",
+        "max_boundary_rate_discontinuity_deg_s =",
+    ] {
+        assert!(
+            val_section.contains(key),
+            "missing `{key}` in [validation]:\n{val_section}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&out_dir);
 }
