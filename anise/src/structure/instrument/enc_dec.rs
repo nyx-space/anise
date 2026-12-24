@@ -104,17 +104,17 @@ impl<'a> Decode<'a> for FovShape {
 impl Encode for Instrument {
     fn encoded_len(&self) -> der::Result<der::Length> {
         self.q_to_i.encoded_len()?
-            + self.offset_i.x.encoded_len()?
-            + self.offset_i.y.encoded_len()?
-            + self.offset_i.z.encoded_len()?
+            + self.offset_i_km.x.encoded_len()?
+            + self.offset_i_km.y.encoded_len()?
+            + self.offset_i_km.z.encoded_len()?
             + self.fov.encoded_len()?
     }
 
     fn encode(&self, encoder: &mut impl Writer) -> der::Result<()> {
         self.q_to_i.encode(encoder)?;
-        self.offset_i.x.encode(encoder)?;
-        self.offset_i.y.encode(encoder)?;
-        self.offset_i.z.encode(encoder)?;
+        self.offset_i_km.x.encode(encoder)?;
+        self.offset_i_km.y.encode(encoder)?;
+        self.offset_i_km.z.encode(encoder)?;
         self.fov.encode(encoder)
     }
 }
@@ -131,7 +131,7 @@ impl<'a> Decode<'a> for Instrument {
 
         Ok(Self {
             q_to_i,
-            offset_i: Vector3::new(x, y, z),
+            offset_i_km: Vector3::new(x, y, z),
             fov,
         })
     }
@@ -147,7 +147,7 @@ mod instrument_encdec {
     fn conical() {
         let repr = Instrument {
             q_to_i: EulerParameter::about_x(core::f64::consts::FRAC_2_SQRT_PI, 1, 2),
-            offset_i: Vector3::new(1.0, 2.0, 3.0),
+            offset_i_km: Vector3::new(1.0, 2.0, 3.0),
             fov: FovShape::Conical {
                 half_angle_deg: 12.3,
             },
@@ -165,7 +165,7 @@ mod instrument_encdec {
     fn rect() {
         let repr = Instrument {
             q_to_i: EulerParameter::about_x(core::f64::consts::FRAC_2_SQRT_PI, 1, 2),
-            offset_i: Vector3::new(1.0, 2.0, 3.0),
+            offset_i_km: Vector3::new(1.0, 2.0, 3.0),
             fov: FovShape::Rectangular {
                 x_half_angle_deg: 12.3,
                 y_half_angle_deg: 13.9,
