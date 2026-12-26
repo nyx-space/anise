@@ -55,7 +55,7 @@ For more details on SPK types, refer to the [NAIF SPK Required Reading](https://
 | **Type 2** | Chebyshev Triplet | ✅ | ✅ | Planetary ephemerides (e.g., JPL DE series) |
 | **Type 3** | Chebyshev Sextuplet | ✅ | ✅ | Planetary ephemerides (e.g., JPL DE series) |
 | **Type 5** | Discrete states | ✅ | ❌ | Two-body propagation |
-| **Type 8** | Lagrange (Equal Step) | ✅ | 🧪 | Uncommon spacecraft trajectories from numerical integration |
+| **Type 8** | Lagrange (Equal Step) | ✅ | ✅ | Uncommon spacecraft trajectories from numerical integration |
 | **Type 9** | Lagrange (Unequal Step) | ✅ | ✅ | Spacecraft trajectories from numerical integration |
 | **Type 10** | Space Command TLE | ✅ | ❌ | Please don't use TLEs, a punch-card format (no joke) |
 | **Type 12** | Hermite (Equal Step) | ✅ | 🧪 | Uncommon spacecraft trajectories from numerical integration |

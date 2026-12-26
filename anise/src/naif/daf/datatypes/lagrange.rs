@@ -49,6 +49,78 @@ impl fmt::Display for LagrangeSetType8<'_> {
     }
 }
 
+impl<'a> LagrangeSetType8<'a> {
+    pub(crate) fn interpolate(
+        &self,
+        epoch_et_s: f64,
+        t0: f64,
+        h: f64,
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
+        if h.abs() < f64::EPSILON {
+            return Err(InterpolationError::CorruptedData {
+                what: "step size is zero",
+            });
+        }
+
+        // Find the index such that t0 + idx * h <= et < t0 + (idx + 1) * h
+        let idx_f = (epoch_et_s - t0) / h;
+
+        // Exact match check
+        if (idx_f - idx_f.round()).abs() < 1e-12 {
+            let idx = idx_f.round() as isize;
+            if idx >= 0 && idx < self.num_records as isize {
+                return Ok(self
+                    .nth_record(idx as usize)
+                    .context(InterpDecodingSnafu)?
+                    .to_pos_vel());
+            }
+        }
+
+        let group_size = self.degree + 1;
+        let idx = idx_f.floor() as isize;
+
+        // Selection logic from SPICE: centered as closely as possible.
+        // For N points, if target is in [t_i, t_{i+1}], we use i - (N-1)/2 as the first index.
+        // `idx` is a saturating float-to-int cast of (epoch - first_state_epoch) / step_size, both
+        // read from the segment footer, so a crafted kernel can drive it to isize::MIN; subtract
+        // with saturation so the following clamps run instead of underflowing.
+        let first_idx = idx
+            .saturating_sub((group_size as isize - 1) / 2)
+            .max(0)
+            .min((self.num_records as isize - group_size as isize).max(0));
+
+        let last_idx = (first_idx + group_size as isize).min(self.num_records as isize);
+        let actual_group_size = (last_idx - first_idx) as usize;
+
+        let mut epochs = [0.0; MAX_SAMPLES];
+        let nodes = &mut epochs[..actual_group_size];
+        // SPICE evaluates the file's equally spaced samples in local coordinates.
+        for (i, node) in nodes.iter_mut().enumerate() {
+            *node = i as f64;
+        }
+        let query = (epoch_et_s - (t0 + first_idx as f64 * h)) / h;
+
+        let start = (first_idx as usize) * 6;
+        let end = (last_idx as usize) * 6;
+        let states = self
+            .record_data
+            .get(start..end)
+            .ok_or(DecodingError::InaccessibleBytes {
+                start,
+                end,
+                size: self.record_data.len(),
+            })
+            .context(InterpDecodingSnafu)?;
+
+        if compute_derivative {
+            lagrange_eval_state::<true>(nodes, states, query)
+        } else {
+            lagrange_eval_state::<false>(nodes, states, query)
+        }
+    }
+}
+
 impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
     type RecordKind = PositionVelocityRecord;
     const DATASET_NAME: &'static str = "Lagrange Type 8";
@@ -145,67 +217,12 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         _: &S,
         compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
-        let t0 = self.first_state_epoch.to_et_seconds();
-        let h = self.step_size.to_seconds();
-
-        if h.abs() < f64::EPSILON {
-            return Err(InterpolationError::CorruptedData {
-                what: "step size is zero",
-            });
-        }
-
-        // Find the index such that t0 + idx * h <= et < t0 + (idx + 1) * h
-        let idx_f = (epoch_et_s - t0) / h;
-
-        // Exact match check
-        if (idx_f - idx_f.round()).abs() < 1e-12 {
-            let idx = idx_f.round() as isize;
-            if idx >= 0 && idx < self.num_records as isize {
-                return Ok(self
-                    .nth_record(idx as usize)
-                    .context(InterpDecodingSnafu)?
-                    .to_pos_vel());
-            }
-        }
-
-        let group_size = self.degree + 1;
-        let idx = idx_f.floor() as isize;
-
-        // Selection logic from SPICE: centered as closely as possible.
-        // For N points, if target is in [t_i, t_{i+1}], we use i - (N-1)/2 as the first index.
-        // `idx` is a saturating float-to-int cast of (epoch - first_state_epoch) / step_size, both
-        // read from the segment footer, so a crafted kernel can drive it to isize::MIN; subtract
-        // with saturation so the following clamps run instead of underflowing.
-        let first_idx = idx
-            .saturating_sub((group_size as isize - 1) / 2)
-            .max(0)
-            .min((self.num_records as isize - group_size as isize).max(0));
-
-        let last_idx = (first_idx + group_size as isize).min(self.num_records as isize);
-        let actual_group_size = (last_idx - first_idx) as usize;
-
-        let mut epochs = [0.0; MAX_SAMPLES];
-        for (cno, cur_idx) in (first_idx..last_idx).enumerate() {
-            epochs[cno] = t0 + (cur_idx as f64) * h;
-        }
-
-        let start = (first_idx as usize) * 6;
-        let end = (last_idx as usize) * 6;
-        let states = self
-            .record_data
-            .get(start..end)
-            .ok_or(DecodingError::InaccessibleBytes {
-                start,
-                end,
-                size: self.record_data.len(),
-            })
-            .context(InterpDecodingSnafu)?;
-
-        if compute_derivative {
-            lagrange_eval_state::<true>(&epochs[..actual_group_size], states, epoch_et_s)
-        } else {
-            lagrange_eval_state::<false>(&epochs[..actual_group_size], states, epoch_et_s)
-        }
+        self.interpolate(
+            epoch_et_s,
+            self.first_state_epoch.to_et_seconds(),
+            self.step_size.to_seconds(),
+            compute_derivative,
+        )
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {

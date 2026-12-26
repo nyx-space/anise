@@ -1,7 +1,7 @@
 extern crate pretty_env_logger;
 use std::collections::HashSet;
 use std::env::{set_var, var};
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use anise::math::interpolation::InterpolationError;
@@ -17,7 +17,10 @@ use snafu::prelude::*;
 use zerocopy::FromBytes;
 
 use anise::errors::InputOutputError;
-use anise::naif::daf::{DAFError, FileRecord, NAIFRecord, file_record::FileRecordError};
+use anise::naif::Endian;
+use anise::naif::daf::{
+    DAFError, FileRecord, NAIFRecord, convert_daf_endianness, file_record::FileRecordError,
+};
 use anise::naif::kpl::parser::{convert_fk, convert_tpc};
 use anise::prelude::*;
 use anise::structure::dataset::{DataSetError, DataSetType};
@@ -27,7 +30,7 @@ use anise::structure::{
 };
 
 mod args;
-use args::{Actions, CliArgs};
+use args::{Actions, ByteOrder, CliArgs};
 
 const LOG_VAR: &str = "ANISE_LOG";
 
@@ -77,6 +80,27 @@ fn main() -> Result<(), CliErrors> {
 
     let cli = CliArgs::parse();
     match cli.action {
+        Actions::ConvertDaf {
+            input,
+            output,
+            endianness,
+        } => {
+            let bytes = std::fs::read(input).context(FileNotFoundSnafu)?;
+            let target = match endianness {
+                ByteOrder::Little => Endian::Little,
+                ByteOrder::Big => Endian::Big,
+            };
+            let converted = convert_daf_endianness(&bytes, target).context(CliDAFSnafu)?;
+            // Validate/convert before creating output; refuse overwriting the source
+            // or any existing file even when the caller gives the same path twice.
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(output)
+                .context(FilePersistSnafu)?;
+            file.write_all(&converted).context(FilePersistSnafu)?;
+            Ok(())
+        }
         Actions::Check {
             file,
             crc32_checksum,

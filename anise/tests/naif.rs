@@ -317,3 +317,41 @@ fn test_multisummary_daf_gh420() {
         .into();
     println!("{q}");
 }
+
+#[test]
+fn gh282_deep_impact_type8() {
+    // SpiceyPy spkgeo(-140, et, "J2000", 1000093) on the BINGO little-endian conversion.
+    let almanac = Almanac::new("../data/di_finalenc_nav_v1_BE.bsp").unwrap();
+    let center = Frame::from_ephem_icrs(1000093);
+    let reference = [
+        (
+            173686107.,
+            [366904.96607056895, 144121.68403897676, -184350.54751756287],
+            [-8.602558, -3.3705549999999995, 4.311428],
+        ),
+        (
+            173728849.,
+            [-785.585968496603, 57.4268120068539, -71.50288686995113],
+            [-8.602557000000001, -3.3705560000000006, 4.311428],
+        ),
+        (
+            173771592.,
+            [-368484.1571086923, -144011.4910969958, 184210.43735793568],
+            [-8.602520040474802, -3.3706429999999994, 4.311329],
+        ),
+    ];
+    for (et, position, velocity) in reference {
+        let epoch = Epoch::from_et_seconds(et);
+        let state = almanac.state_of(-140, center, epoch, None).unwrap();
+        let pos = almanac.position_of(-140, center, epoch, None).unwrap();
+        assert_eq!(pos.radius_km, state.radius_km);
+        assert_eq!(pos.velocity_km_s.norm(), 0.0);
+        let expected = position.into_iter().chain(velocity);
+        for (&actual, expected) in state.to_cartesian_pos_vel().iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() <= 8.0 * f64::EPSILON * expected.abs().max(1.0),
+                "{et}: {actual} != {expected}"
+            );
+        }
+    }
+}
