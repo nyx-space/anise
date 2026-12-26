@@ -273,8 +273,8 @@ pub mod orientations {
     /// High fidelity Moon Mean Earth orientation frame of the DE440 (used for cartography), requires the Moon PA BPC kernel moon_pa_de440_200625.bpc.
     pub const MOON_ME_DE440_ME421: NaifId = 31009;
     /// High fidelity Moon Principal Axes orientation frame of the DE421 (used for gravity field and mass concentrations), requires the Moon PA BPC kernel
-    pub const MOON_PA_DE421: NaifId = 31008;
-    /// High fidelity Moon Principal Axes orientation frame of the DE440 (used for gravity field and mass concentrations), requires the Moon PA BPC kernel moon_pa_de440_200625. Note that the ID is the same as the MOON_PA_DE421.
+    pub const MOON_PA_DE421: NaifId = 31006;
+    /// High fidelity Moon Principal Axes orientation frame of the DE440 (used for gravity field and mass concentrations), requires the Moon PA BPC kernel moon_pa_de440_200625.
     pub const MOON_PA_DE440: NaifId = 31008;
     pub const IAU_MARS: NaifId = 499;
     pub const IAU_JUPITER: NaifId = 599;
@@ -455,9 +455,9 @@ pub mod frames {
     pub const MOON_ME_DE440_ME421_FRAME: Frame = Frame::new(MOON, MOON_ME_DE440_ME421);
     /// High fidelity Moon Principal Axes body fixed frame (used for gravity field and mass concentrations), requires the Moon PA BPC kernel
     pub const MOON_PA_FRAME: Frame = Frame::new(MOON, MOON_PA);
-    /// High fidelity Moon Mean Earth equator body fixed frame (used for cartography), requires the Moon PA BPC kernel
+    /// High fidelity Moon Principal Axes body fixed frame (used for gravity field and mass concentrations), requires the Moon PA BPC kernel
     pub const MOON_PA_DE421_FRAME: Frame = Frame::new(MOON, MOON_PA_DE421);
-    /// High fidelity Moon Mean Earth equator body fixed frame (used for cartography), requires the Moon PA BPC kernel moon_pa_de440_200625. Note that the ID is the same as the MOON_PA_DE421.
+    /// High fidelity Moon Principal Axes body fixed frame (used for gravity field and mass concentrations), requires the Moon PA BPC kernel moon_pa_de440_200625.
     pub const MOON_PA_DE440_FRAME: Frame = Frame::new(MOON, MOON_PA_DE440);
     pub const IAU_MARS_FRAME: Frame = Frame::new(MARS, IAU_MARS);
     pub const IAU_JUPITER_FRAME: Frame = Frame::new(JUPITER, IAU_JUPITER);
@@ -604,11 +604,11 @@ pub mod usual_planetary_constants {
     /// Mean angular velocity of the Moon in deg/s, computed from hifitime:
     /// ```py
     /// >>> moon_period = Unit.Day*27+Unit.Hour*7+Unit.Minute*43+Unit.Second*12
-    /// >>> tau/moon_period.to_seconds()
-    /// 2.661698975163682e-06
+    /// >>> 360/moon_period.to_seconds()
+    /// 0.0001525041176111755
     /// ```
     /// Source: <https://www.britannica.com/science/month#ref225844> via <https://en.wikipedia.org/w/index.php?title=Lunar_day&oldid=1180701337>
-    pub const MEAN_MOON_ANGULAR_VELOCITY_DEG_S: f64 = 2.661_698_975_163_682e-6;
+    pub const MEAN_MOON_ANGULAR_VELOCITY_DEG_S: f64 = 0.0001525041176111755;
 }
 
 #[cfg(test)]
@@ -671,6 +671,14 @@ mod constants_ut {
         assert_eq!(celestial_name_from_id(MOON).unwrap(), "Moon");
         assert_eq!(celestial_name_from_id(EARTH).unwrap(), "Earth");
         assert!(celestial_name_from_id(-1).is_none());
+    }
+
+    #[test]
+    fn mean_moon_angular_velocity() {
+        use crate::constants::usual_planetary_constants::MEAN_MOON_ANGULAR_VELOCITY_DEG_S;
+
+        // The IAU rotation rate of the Moon is 13.17635815 degrees per day.
+        assert!((MEAN_MOON_ANGULAR_VELOCITY_DEG_S * 86_400.0 - 13.176_358_15).abs() < 1e-5);
     }
 
     #[test]
