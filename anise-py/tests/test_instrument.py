@@ -80,9 +80,18 @@ def test_triad_align_clock():
     assert abs(quat.w - 1.0) < 2e-16
 
 
-def test_instrument():
-    pass
+def test_instrument_print():
+    q_to_i = Quaternion(1.0, 0.0, 0.0, 0.0, -1, -2)
+    instrument = Instrument(q_to_i, np.zeros(3), FovShape.Conical(5.0))
+
+    assert str(instrument) == (
+        f"FOV of Conical {{ half_angle_deg: 5.0 }}\tRotation: {q_to_i}"
+    )
+    assert repr(instrument).startswith(str(instrument))
+
+    instrument.offset_i_km = np.array([1e-3, 2e-3, -5e-4])
+    assert str(instrument).endswith("\tTranslation: [1.000000, 2.000000, -0.500000] m")
 
 
 if __name__ == "__main__":
-    test_instrument()
+    test_instrument_print()

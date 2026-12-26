@@ -9,7 +9,12 @@
  */
 
 pub mod bpc;
+pub mod bpc_validation;
 pub mod eop;
 
 pub use bpc::{EARTH_ITRF20_FILE_PREFIX, build_earth_bpc, celestial_to_terrestrial};
+pub use bpc_validation::{
+    BpcValidationReport, DEFAULT_VALIDATION_SAMPLES_PER_RECORD, VALIDATION_REFERENCE_MODEL,
+    validate_earth_bpc,
+};
 pub use eop::{EopError, EopFormat, EopRecord, EopSeries};

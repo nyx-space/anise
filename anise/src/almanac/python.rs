@@ -9,7 +9,7 @@
  */
 
 use super::{Almanac, planetary::PlanetaryDataError};
-use crate::constants::orientations::ICRS;
+use crate::constants::orientations::{ICRS, J2000};
 use crate::ephemerides::ephemeris::Ephemeris;
 use crate::errors::{AlmanacError, EphemerisSnafu};
 use crate::structure::LocationDataSet;
@@ -946,6 +946,21 @@ impl Almanac {
         from_frame: Frame,
         epoch: Epoch,
     ) -> Result<Bound<'py, PyArray1<f64>>, OrientationError> {
+        self.py_angular_velocity_rad_s(py, from_frame, from_frame.with_orient(J2000), epoch)
+    }
+
+    /// Returns the angular velocity vector in rad/s of the from_frame wrt to the ICRS frame.
+    ///
+    /// :type from_frame: Frame
+    /// :type epoch: Epoch
+    /// :rtype: numpy.ndarray
+    #[pyo3(name = "angular_velocity_wrt_icrs_rad_s", signature = (from_frame, epoch))]
+    pub fn py_angular_velocity_wrt_icrs_rad_s<'py>(
+        &self,
+        py: Python<'py>,
+        from_frame: Frame,
+        epoch: Epoch,
+    ) -> Result<Bound<'py, PyArray1<f64>>, OrientationError> {
         self.py_angular_velocity_rad_s(py, from_frame, from_frame.with_orient(ICRS), epoch)
     }
 
@@ -984,6 +999,21 @@ impl Almanac {
     /// :rtype: numpy.ndarray
     #[pyo3(name = "angular_velocity_wrt_j2000_deg_s", signature = (from_frame, epoch))]
     pub fn py_angular_velocity_wrt_j2000_deg_s<'py>(
+        &self,
+        py: Python<'py>,
+        from_frame: Frame,
+        epoch: Epoch,
+    ) -> Result<Bound<'py, PyArray1<f64>>, OrientationError> {
+        self.py_angular_velocity_deg_s(py, from_frame, from_frame.with_orient(J2000), epoch)
+    }
+
+    /// Returns the angular velocity vector in deg/s of the from_frame wrt to the ICRS frame.
+    ///
+    /// :type from_frame: Frame
+    /// :type epoch: Epoch
+    /// :rtype: numpy.ndarray
+    #[pyo3(name = "angular_velocity_wrt_icrs_deg_s", signature = (from_frame, epoch))]
+    pub fn py_angular_velocity_wrt_icrs_deg_s<'py>(
         &self,
         py: Python<'py>,
         from_frame: Frame,

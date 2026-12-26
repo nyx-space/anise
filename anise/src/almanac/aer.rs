@@ -161,8 +161,10 @@ impl Almanac {
         // While the norms of these vectors are identical, we need the exact vectors themselves for the range rate calculation.
         let rho_tx_frame = rx_in_tx_frame.radius_km - tx.radius_km;
 
-        // Compute the range-rate \dot ρ. Note that rx_in_tx_frame is already the relative velocity of rx wrt tx!
-        let range_rate_km_s = rho_tx_frame.dot(&rx_in_tx_frame.velocity_km_s) / rho_tx_frame.norm();
+        // Compute the range-rate \dot ρ. The transmitter is an arbitrary state, so its own
+        // velocity has to be removed to compute the relative velocity.
+        let rho_dot_tx_frame = rx_in_tx_frame.velocity_km_s - tx.velocity_km_s;
+        let range_rate_km_s = rho_tx_frame.dot(&rho_dot_tx_frame) / rho_tx_frame.norm();
 
         // Finally, compute the elevation (math is the same as declination)
         // Source: Vallado, section 4.4.3
@@ -286,6 +288,41 @@ mod ut_aer {
     use crate::prelude::{Almanac, Epoch};
     use crate::structure::LocationDataSet;
     use crate::structure::location::{Location, TerrainMask};
+    use crate::structure::planetocentric::ellipsoid::Ellipsoid;
+
+    /// The transmitter is an arbitrary state, not necessarily a ground station at rest in the
+    /// body fixed frame, so the range-rate must use the velocity of rx relative to tx.
+    #[test]
+    fn range_rate_uses_relative_velocity() {
+        let almanac = Almanac::default();
+
+        let epoch = Epoch::from_gregorian_utc_at_midnight(2024, 1, 14);
+        let shape = Ellipsoid::from_spheroid(6378.1366, 6356.7519);
+        let frame = IAU_EARTH_FRAME.with_ellipsoid(shape);
+
+        // Two moving spacecraft in the same frame, e.g. an inter satellite link.
+        let tx = Orbit::new(7000.0, 120.0, 1200.0, -0.25, 7.3, 0.9, epoch, frame);
+        let rx = Orbit::new(-1500.0, 8000.0, 3000.0, -6.5, -0.95, 2.1, epoch, frame);
+
+        let aer = almanac
+            .azimuth_elevation_range_sez(rx, tx, None, None)
+            .unwrap();
+
+        let rho = rx.radius_km - tx.radius_km;
+        let rel_vel_km_s = rx.velocity_km_s - tx.velocity_km_s;
+        let expected_rate_km_s = rel_vel_km_s.dot(&rho) / rho.norm();
+        assert_abs_diff_eq!(aer.range_rate_km_s, expected_rate_km_s, epsilon = 1e-12);
+
+        // The rate of change of the range does not depend on which end transmits.
+        let swapped = almanac
+            .azimuth_elevation_range_sez(tx, rx, None, None)
+            .unwrap();
+        assert_abs_diff_eq!(
+            swapped.range_rate_km_s,
+            aer.range_rate_km_s,
+            epsilon = 1e-12
+        );
+    }
 
     #[test]
     fn verif_edge_case() {

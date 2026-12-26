@@ -97,6 +97,16 @@ class Almanac:
 
         This can be used to compute the angular velocity of the Earth ITRF93 frame with respect to the J2000 frame for example."""
 
+    def angular_velocity_wrt_icrs_deg_s(
+        self, from_frame: astro.Frame, epoch: time.Epoch
+    ) -> numpy.ndarray:
+        """Returns the angular velocity vector in deg/s of the from_frame wrt to the ICRS frame."""
+
+    def angular_velocity_wrt_icrs_rad_s(
+        self, from_frame: astro.Frame, epoch: time.Epoch
+    ) -> numpy.ndarray:
+        """Returns the angular velocity vector in rad/s of the from_frame wrt to the ICRS frame."""
+
     def angular_velocity_wrt_j2000_deg_s(
         self, from_frame: astro.Frame, epoch: time.Epoch
     ) -> numpy.ndarray:

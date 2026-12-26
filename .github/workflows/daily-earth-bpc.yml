@@ -28,17 +28,25 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Download IERS Bulletin A (finals2000A.all)
+        id: download-eop
         run: |
           set -euo pipefail
           mkdir -p eop_data
 
+          PRIMARY_URL="https://datacenter.iers.org/data/9/finals2000A.all"
+          FALLBACK_URL="https://maia.usno.navy.mil/ser7/finals2000A.all"
+
           echo "Downloading IERS finals2000A.all (Bulletin A aligned to EOP 20 C04 / ITRF2020)..."
-          curl -fsSL --retry 3 --retry-delay 5 \
-            -o eop_data/finals2000A.all \
-            https://datacenter.iers.org/data/9/finals2000A.all \
-          || curl -fsSL --retry 3 --retry-delay 5 \
-            -o eop_data/finals2000A.all \
-            https://maia.usno.navy.mil/ser7/finals2000A.all
+          if curl -fsSL --retry 3 --retry-delay 5 -o eop_data/finals2000A.all "$PRIMARY_URL"; then
+            SOURCE_URL="$PRIMARY_URL"
+          else
+            curl -fsSL --retry 3 --retry-delay 5 -o eop_data/finals2000A.all "$FALLBACK_URL"
+            SOURCE_URL="$FALLBACK_URL"
+          fi
+
+          DOWNLOADED_AT_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          echo "source_url=${SOURCE_URL}" >> "$GITHUB_OUTPUT"
+          echo "downloaded_at_utc=${DOWNLOADED_AT_UTC}" >> "$GITHUB_OUTPUT"
 
           ls -lh eop_data/
 
@@ -48,7 +56,7 @@ jobs:
       - name: Inspect downloaded EOP source
         run: ./target/release/anise-eop inspect eop_data/finals2000A.all
 
-      - name: Build Earth ITRF2020 BPC kernel and checksums
+      - name: Build Earth ITRF2020 BPC kernel and TOML commentary
         run: |
           set -euo pipefail
           mkdir -p dist/pck
@@ -61,18 +69,23 @@ jobs:
             --format iers \
             --output-dir dist/pck \
             --also-latest \
-            --write-checksums
+            --write-cmt \
+            --source-url "${{ steps.download-eop.outputs.source_url }}" \
+            --downloaded-on "${{ steps.download-eop.outputs.downloaded_at_utc }}" \
+            --contact "christopher.rabotin+anise-itrf2020@gmail.com"
 
-          ls -lh dist/pck/ dist/pck/sha2/ dist/pck/crc32/
+          ls -lh dist/pck/
 
-      - name: Verify generated BPC kernels with anise-cli
+      - name: Verify generated BPC kernels using .comments.toml
         run: |
           set -euo pipefail
           for bpc in dist/pck/*.bpc; do
             fname=$(basename "$bpc")
-            crc_hex=$(awk '{print $1}' "dist/pck/crc32/${fname}.txt")
-            crc_dec=$((16#${crc_hex}))
-            echo "Verifying ${fname} (CRC32 0x${crc_hex} / ${crc_dec})..."
+            cmt="dist/pck/${fname%.bpc}.comments.toml"
+            sha=$(awk -F'"' '/^sha256 = /{print $2}' "$cmt")
+            crc_dec=$(awk '/^crc32_dec = /{print $3}' "$cmt")
+            echo "Verifying ${fname} (SHA-256 ${sha}, CRC32 ${crc_dec})..."
+            echo "${sha}  ${bpc}" | sha256sum -c -
             ./target/release/anise-cli check "$bpc" "$crc_dec"
             ./target/release/anise-cli inspect "$bpc"
           done
@@ -86,36 +99,47 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Upload BPC kernels and checksums to GCP Cloud Storage
+      - name: Upload BPC kernels and commentary to GCP Cloud Storage
         run: |
           set -euo pipefail
           DEST="gs://${GCS_BUCKET}/${GCS_PREFIX}"
 
-          # Upload immutable dated kernel and checksums
+          dated_files=(dist/pck/earth_itrf2020_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].bpc)
+          if [[ ${#dated_files[@]} -ne 1 ]]; then
+            echo "Expected exactly one dated BPC file, found ${#dated_files[@]}: ${dated_files[*]}" >&2
+            exit 1
+          fi
+          bpc="${dated_files[0]}"
+          fname=$(basename "$bpc")
+          cmt_fname="${fname%.bpc}.comments.toml"
+          stamp="${fname#earth_itrf2020_}"
+          stamp="${stamp%.bpc}"
+          yyyy="${stamp:0:4}"
+          DATED_DEST="${DEST}/earth_itrf2020/${yyyy}"
+
+          echo "Uploading dated kernel and commentary to ${DATED_DEST}/ ..."
+
+          # Upload immutable dated kernel and .cmt commentary once
           gcloud storage cp \
-            dist/pck/earth_itrf2020_[0-9]*.bpc \
-            "${DEST}/"
+            "$bpc" \
+            "${DATED_DEST}/${fname}"
 
           gcloud storage cp \
-            dist/pck/sha2/earth_itrf2020_[0-9]*.bpc.txt \
-            "${DEST}/sha2/"
+            "dist/pck/${cmt_fname}" \
+            "${DATED_DEST}/${cmt_fname}"
 
-          gcloud storage cp \
-            dist/pck/crc32/earth_itrf2020_[0-9]*.bpc.txt \
-            "${DEST}/crc32/"
-
-          # Upload rolling *_latest.bpc file and checksums with a short cache TTL
+          # GCS does not support per-object HTTP redirects (unlike S3's
+          # x-amz-website-redirect-location). Copy server-side inside GCS so the
+          # .bpc payload is only uploaded once over the network, with a short
+          # cache TTL on the rolling *_latest.bpc object.
           gcloud storage cp \
             --cache-control="public, max-age=3600" \
-            dist/pck/earth_itrf2020_latest.bpc \
-            "${DEST}/"
+            "${DATED_DEST}/${fname}" \
+            "${DEST}/earth_itrf2020_latest.bpc"
 
+          # Upload latest commentary file directly so its filename field
+          # references earth_itrf2020_latest.bpc (and dated_filename keeps the origin)
           gcloud storage cp \
             --cache-control="public, max-age=3600" \
-            dist/pck/sha2/earth_itrf2020_latest.bpc.txt \
-            "${DEST}/sha2/"
-
-          gcloud storage cp \
-            --cache-control="public, max-age=3600" \
-            dist/pck/crc32/earth_itrf2020_latest.bpc.txt \
-            "${DEST}/crc32/"
+            dist/pck/earth_itrf2020_latest.comments.toml \
+            "${DEST}/earth_itrf2020_latest.comments.toml"
