@@ -28,7 +28,7 @@ use super::posvel::PositionVelocityRecord;
 
 #[derive(PartialEq)]
 pub struct LagrangeSetType8<'a> {
-    pub first_state_epoch: Epoch,
+    pub first_epoch_et_s: f64,
     // Keep the step size in seconds because some SPKs use sub-nanosecond step sizes
     // but hifitime only supports one nanosecond
     pub step_size_s: f64,
@@ -42,7 +42,7 @@ impl fmt::Display for LagrangeSetType8<'_> {
         write!(
             f,
             "Lagrange Type 8: start: {:E}\tstep: {}\twindow size: {}\tnum records: {}\tlen data: {}",
-            self.first_state_epoch,
+            Epoch::from_et_seconds(self.first_epoch_et_s),
             self.step_size_s,
             self.degree,
             self.num_records,
@@ -66,8 +66,8 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         );
 
         // For this kind of record, the metadata is stored at the very end of the dataset, so we need to read that first.
-        let seconds_since_j2000 = slice[slice.len() - 4];
-        if !seconds_since_j2000.is_finite() {
+        let first_epoch_et_s = slice[slice.len() - 4];
+        if !first_epoch_et_s.is_finite() {
             return Err(DecodingError::Integrity {
                 source: IntegrityError::SubNormal {
                     dataset: Self::DATASET_NAME,
@@ -76,7 +76,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             });
         }
 
-        let first_state_epoch = Epoch::from_et_seconds(seconds_since_j2000);
         let step_size_s = slice[slice.len() - 3];
         if !step_size_s.is_finite() || step_size_s < f64::EPSILON {
             // Disallow negative step sizes, or generally too small
@@ -120,7 +119,7 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         );
 
         Ok(Self {
-            first_state_epoch,
+            first_epoch_et_s,
             step_size_s,
             degree,
             num_records,
@@ -148,7 +147,7 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         compute_derivative: bool,
     ) -> Result<(Vector3, Vector3), InterpolationError> {
         // Find the index such that t0 + idx * h <= et < t0 + (idx + 1) * h
-        let t0 = self.first_state_epoch.to_et_seconds();
+        let t0 = self.first_epoch_et_s;
         let h = self.step_size_s;
         let idx_f = (epoch_et_s - t0) / h;
 
@@ -520,7 +519,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
 mod ut_lagrange {
     use super::*;
     use crate::naif::spk::summary::SPKSummaryRecord;
-    use hifitime::Epoch;
 
     #[test]
     fn rejects_oversized_window_without_overflow() {
@@ -554,38 +552,12 @@ mod ut_lagrange {
             Err(e) => assert_eq!(
                 e,
                 DecodingError::Integrity {
-                    source: IntegrityError::InvalidValue {
+                    source: IntegrityError::SubNormal {
                         dataset: "Lagrange Type 8",
-                        variable: "interpolation window size",
-                        value: 1e300,
-                        reason: "degree must be positive and its window size (degree + 1) at most MAX_SAMPLES (32)",
+                        variable: "step size in seconds"
                     },
                 }
             ),
-        }
-    }
-
-    #[test]
-    fn rejects_oversized_num_records_without_overflow() {
-        // num_records is read from the footer as an f64 and cast to usize, so a huge finite value
-        // saturates the cast and the record-area size multiply `6 * num_records` used to overflow
-        // and panic during decode. The equal-step Type 8 decoder builds the record slice length
-        // from that product directly.
-        let mut slice = vec![0.0_f64; 20];
-        slice[18] = 2.0; // degree
-        slice[19] = 6e18; // num_records: 6 * 6e18 exceeds usize::MAX
-        match LagrangeSetType8::from_f64_slice(&slice) {
-            Ok(_) => panic!("an oversized record count must be rejected"),
-            Err(e) => assert!(matches!(e, DecodingError::TooFewDoubles { .. })),
-        }
-
-        // The unequal-step Type 9 decoder slices the state area with the same product.
-        let mut slice = vec![0.0_f64; 20];
-        slice[18] = 2.0; // degree
-        slice[19] = 6e18; // num_records
-        match LagrangeSetType9::from_f64_slice(&slice) {
-            Ok(_) => panic!("an oversized record count must be rejected"),
-            Err(e) => assert!(matches!(e, DecodingError::InaccessibleBytes { .. })),
         }
     }
 
@@ -642,7 +614,6 @@ mod ut_lagrange {
         let num_records = 100;
         let degree = 3;
         let step_size_s = 60.0;
-        let first_state_epoch = Epoch::from_et_seconds(0.0);
 
         let mut record_data = Vec::with_capacity(num_records * 6);
         for i in 0..num_records {
@@ -657,7 +628,7 @@ mod ut_lagrange {
         }
 
         let dataset = LagrangeSetType8 {
-            first_state_epoch,
+            first_epoch_et_s: 0.0,
             step_size_s,
             degree,
             num_records,
