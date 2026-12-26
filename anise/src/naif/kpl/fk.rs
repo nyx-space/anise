@@ -94,7 +94,7 @@ impl KPLItem for FKItem {
 mod fk_ut {
 
     use crate::{
-        constants::orientations::{MOON_ME_DE421, MOON_ME_DE440_ME421},
+        constants::orientations::{MOON_ME_DE421, MOON_ME_DE440_ME421, MOON_PA_DE421},
         naif::kpl::parser::convert_fk,
     };
 
@@ -173,6 +173,7 @@ mod fk_ut {
         assert_eq!(assignments[&31001].data.len(), 5);
 
         assert_eq!(assignments[&31006].name, Some("MOON_PA_DE421".to_string()));
+        assert_eq!(assignments[&31006].body_id, Some(MOON_PA_DE421));
         assert_eq!(assignments[&31006].body_id, Some(31006));
         assert_eq!(assignments[&31006].data[&Parameter::Class], 2.into());
         assert_eq!(assignments[&31006].data[&Parameter::ClassId], 31006.into());
