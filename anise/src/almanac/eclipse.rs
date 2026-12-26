@@ -375,34 +375,31 @@ fn compute_occultation_percentage(
     r_ls_prime: f64,
     r_fobj_prime: f64,
 ) -> AlmanacResult<f64> {
-    if d_prime - r_ls_prime > r_fobj_prime {
-        // If the closest point where the apparent radius of the back object _starts_ is further
-        // away than the furthest point where the front object's shadow can reach, then the light
-        // source is totally visible.
+    if d_prime >= r_ls_prime + r_fobj_prime {
+        // At external tangency the disks share a single point and no area.
         Ok(0.0)
-    } else if r_fobj_prime > d_prime + r_ls_prime {
-        // The back object is fully hidden by the front object, hence we're in total eclipse.
+    } else if d_prime <= r_fobj_prime - r_ls_prime {
+        // The front disk covers the entire back disk, including at internal tangency.
         Ok(100.0)
-    } else if (r_ls_prime - r_fobj_prime).abs() < d_prime && d_prime < r_ls_prime + r_fobj_prime {
+    } else if d_prime > (r_ls_prime - r_fobj_prime).abs() {
         // If we have reached this point, we're in penumbra.
         // Both circles, which represent the back object projected onto the plane and the eclipsing geoid,
         // now overlap creating an asymmetrial lens.
         // The following math comes from http://mathworld.wolfram.com/Circle-CircleIntersection.html
         // and https://stackoverflow.com/questions/3349125/circle-circle-intersection-points .
 
-        // Compute the distances between the center of the eclipsing geoid and the line crossing the intersection
-        // points of both circles.
-        let d1 = (d_prime.powi(2) - r_ls_prime.powi(2) + r_fobj_prime.powi(2)) / (2.0 * d_prime);
-        let d2 = (d_prime.powi(2) + r_ls_prime.powi(2) - r_fobj_prime.powi(2)) / (2.0 * d_prime);
+        // The two signed distances to the common chord sum to the separation.
+        // Factor the difference of squares for disks with nearly equal radii.
+        let delta = (r_fobj_prime - r_ls_prime) * (r_fobj_prime + r_ls_prime) / d_prime;
+        let d1 = (d_prime + delta) / 2.0;
+        let d2 = (d_prime - delta) / 2.0;
 
         let shadow_area = circ_seg_area(r_fobj_prime, d1) + circ_seg_area(r_ls_prime, d2);
         // Compute the nominal area of the back object
         let nominal_area = core::f64::consts::PI * r_ls_prime.powi(2);
-        // And return the percentage (between 0 and 1) of the eclipse.
-        Ok(100.0 * shadow_area / nominal_area)
+        Ok(100.0 * (shadow_area / nominal_area).clamp(0.0, 1.0))
     } else {
-        // Annular eclipse.
-        // If r_fobj_prime is very small, then the fraction is very small: however, we note a penumbra close to 1.0 as near full back object visibility, so let's subtract one from this.
+        // The front disk is fully inside the back disk (annular eclipse).
         Ok(100.0 * r_fobj_prime.powi(2) / r_ls_prime.powi(2))
     }
 }
@@ -414,9 +411,9 @@ fn circ_seg_area(r: f64, d: f64) -> f64 {
     } else if d <= -r {
         core::f64::consts::PI * r.powi(2)
     } else {
-        // Clamp the argument to acos strictly to [-1.0, 1.0] to prevent NaN
-        let cos_theta = (d / r).clamp(-1.0, 1.0);
-        r.powi(2) * cos_theta.acos() - d * (r.powi(2) - d.powi(2)).sqrt()
+        // Use the same angle for both terms so they agree near tangency.
+        let half_angle = (d / r).clamp(-1.0, 1.0).acos();
+        r.powi(2) * (half_angle - 0.5 * (2.0 * half_angle).sin())
     }
 }
 
@@ -578,6 +575,33 @@ mod ut_los {
             almanac.line_of_sight_obstructed(sc1, sc2, eme2k, None),
             Ok(false)
         );
+    }
+
+    #[test]
+    fn occultation_at_contact() {
+        // Exactly representable angles keep the contact cases independent of libm.
+        for (back, front) in [(0.25_f64, 0.5_f64), (0.5, 0.25), (0.5, 0.5)] {
+            let external = compute_occultation_percentage(back + front, back, front).unwrap();
+            assert_eq!(external, 0.0);
+
+            let internal =
+                compute_occultation_percentage((back - front).abs(), back, front).unwrap();
+            assert_eq!(internal, if front >= back { 100.0 } else { 25.0 });
+        }
+    }
+
+    #[test]
+    fn partial_occultation_near_contact() {
+        let (back, front) = (0.01, 0.5);
+        let inside = compute_occultation_percentage(front - back + 1e-15, back, front).unwrap();
+        let outside = compute_occultation_percentage(front + back - 1e-15, back, front).unwrap();
+        assert!((100.0 - 1e-12..=100.0).contains(&inside));
+        assert!((0.0..1e-12).contains(&outside));
+
+        // For equal disks one radius apart, the lens is two 120-degree segments.
+        let partial = compute_occultation_percentage(0.5, 0.5, 0.5).unwrap();
+        let expected = 100.0 * (2.0 / 3.0 - 3.0_f64.sqrt() / (2.0 * PI));
+        assert!((partial - expected).abs() < 1e-12);
     }
 
     #[test]
