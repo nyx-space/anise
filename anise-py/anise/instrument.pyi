@@ -112,9 +112,22 @@ class Instrument:
         """Computes the state (orientation + Cartesian state) of the instrument
         at a specific instant, given the spacecraft's state.
 
+        The quaternion carries no angular rate, so the returned velocity is the
+        spacecraft velocity. Use transform_state_with_rate for a rotating body.
+
         NOTE: This call will return an error if the reference frames are not adequate.
         Example:
         - If the mounting quaterion (q_to_i) frame does not match in sc_attitude_to_body "to" frame IDs"""
+
+    def transform_state_with_rate(
+        self,
+        q_sc_to_b: rotation.Quaternion,
+        sc_state: astro.Orbit,
+        omega_body_rad_s: numpy.ndarray,
+    ) -> tuple[rotation.Quaternion, astro.Orbit]:
+        """Transform the instrument state including the velocity of the rotating lever arm.
+        Supply the body angular velocity relative to the spacecraft state's frame,
+        expressed in body axes in radians per second."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""

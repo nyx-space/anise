@@ -2,6 +2,7 @@ from os import environ
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from anise import (
     Almanac,
@@ -78,6 +79,29 @@ def test_triad_align_clock():
     assert abs(quat.x) < 2e-16
     assert abs(quat.y) < 2e-16
     assert abs(quat.w - 1.0) < 2e-16
+
+
+def test_transform_state_with_rate():
+    sc = Orbit(
+        np.array([7000.0, 0.0, 0.0, 0.0, 7.5, 0.0]),
+        Epoch("2021-10-29 12:34:56 TDB"),
+        Frames.EME2000,
+    )
+    attitude = Quaternion.about_z(np.pi / 2, 1, -1)
+    instrument = Instrument(
+        Quaternion.about_y(0.4, -1, -2),
+        np.array([0.001, 0.0, 0.0]),
+        FovShape.Conical(5.0),
+    )
+    _, fixed = instrument.transform_state(attitude, sc)
+    _, moving = instrument.transform_state_with_rate(
+        attitude, sc, np.array([0.0, 0.0, 0.1])
+    )
+    np.testing.assert_array_equal(moving.radius_km(), fixed.radius_km())
+    np.testing.assert_array_equal(fixed.velocity_km_s(), sc.velocity_km_s())
+    np.testing.assert_allclose(moving.velocity_km_s(), [-0.0001, 7.5, 0.0], atol=1e-15)
+    with pytest.raises(ValueError, match="omega_body_rad_s"):
+        instrument.transform_state_with_rate(attitude, sc, np.zeros(2))
 
 
 def test_instrument_print():

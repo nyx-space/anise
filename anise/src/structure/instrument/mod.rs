@@ -77,7 +77,7 @@ pub struct Instrument {
     pub q_to_i: EulerParameter,
 
     /// The translation offset from the Parent Frame origin (CoM) to the instrument origin.
-    /// (The "Lever Arm"), in km.
+    /// (the "lever arm"), expressed in the spacecraft body frame in km.
     pub offset_i_km: Vector3,
 
     /// The geometric definition of the field of view.
@@ -88,6 +88,9 @@ pub struct Instrument {
 impl Instrument {
     /// Computes the state (orientation + Cartesian state) of the instrument
     /// at a specific instant, given the spacecraft's state.
+    ///
+    /// The quaternion carries no angular rate, so the returned velocity is the
+    /// spacecraft velocity. Use [`Self::transform_state_with_rate`] for a rotating body.
     ///
     /// NOTE: This call will return an error if the reference frames are not adequate.
     /// Example:
@@ -281,6 +284,22 @@ impl Instrument {
 }
 
 impl Instrument {
+    /// Like [`Self::transform_state`], including the velocity of the rotating lever arm.
+    ///
+    /// `omega_body_rad_s` is the angular velocity of the spacecraft body relative
+    /// to the frame of `sc_state`, expressed in body axes in radians per second.
+    pub fn transform_state_with_rate(
+        &self,
+        q_sc_to_b: EulerParameter,
+        sc_state: CartesianState,
+        omega_body_rad_s: Vector3,
+    ) -> PhysicsResult<(EulerParameter, CartesianState)> {
+        let (attitude, mut state) = self.transform_state(q_sc_to_b, sc_state)?;
+        let velocity_body_km_s = omega_body_rad_s.cross(&self.offset_i_km);
+        state.velocity_km_s += q_sc_to_b.conjugate() * velocity_body_km_s;
+        Ok((attitude, state))
+    }
+
     /// Helper to generate unit vectors defining the boundary of the FOV in the Instrument Frame.
     fn generate_fov_boundary_vectors(&self, resolution: usize) -> Vec<Vector3> {
         let mut rays = Vec::with_capacity(resolution);
@@ -497,6 +516,58 @@ mod ut_instrument {
                 .is_target_in_fov(sc_att, sc_state, target_state_out)
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn spinning_spacecraft_lever_arm_velocity() {
+        let instrument = Instrument {
+            q_to_i: EulerParameter::about_y(0.4, 1, 2),
+            offset_i_km: Vector3::new(0.002, 0.0, 0.001),
+            ..Default::default()
+        };
+        let mut sc = state_at_origin(0);
+        sc.velocity_km_s = Vector3::new(1.0, -2.0, 3.0);
+        let rate = 0.1;
+        // Tilt the spin axis so the body and state frames disagree on Z.
+        let tilt = EulerParameter::about_x(0.3, 0, 3);
+        let attitude = |t: f64| (EulerParameter::about_z(0.7 + rate * t, 3, 1) * tilt).unwrap();
+        let (q, state) = instrument
+            .transform_state_with_rate(attitude(0.0), sc, Vector3::z() * rate)
+            .unwrap();
+
+        // Check the velocity against the motion of the instrument origin.
+        let position = |t: f64| {
+            let mut moving = sc;
+            moving.radius_km += sc.velocity_km_s * t;
+            instrument
+                .transform_state(attitude(t), moving)
+                .unwrap()
+                .1
+                .radius_km
+        };
+        let dt = 1e-4;
+        let velocity = (position(dt) - position(-dt)) / (2.0 * dt);
+        assert!((state.velocity_km_s - velocity).norm() < 1e-12);
+        assert_eq!(state.radius_km, position(0.0));
+        assert_eq!(q, (instrument.q_to_i * attitude(0.0)).unwrap());
+    }
+
+    #[test]
+    fn no_rotational_velocity_on_spin_axis() {
+        let instrument = Instrument {
+            q_to_i: EulerParameter::identity(1, 2),
+            offset_i_km: Vector3::x() * 0.002,
+            ..Default::default()
+        };
+        let sc = state_at_origin(0);
+        let attitude = EulerParameter::about_z(0.7, 0, 1);
+        let fixed = instrument.transform_state(attitude, sc).unwrap();
+        for rate in [Vector3::zeros(), Vector3::x()] {
+            let rotating = instrument
+                .transform_state_with_rate(attitude, sc, rate)
+                .unwrap();
+            assert_eq!(rotating, fixed);
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@
 
 use pyo3::prelude::*;
 
+use crate::math::cartesian::CartesianState;
 use crate::math::rotation::EulerParameter;
 
 use super::{FovShape, Instrument};
@@ -55,6 +56,25 @@ impl Instrument {
             offset_i_km: translation,
             fov,
         })
+    }
+
+    /// Transform the instrument state including the velocity of the rotating lever arm.
+    /// Supply the body angular velocity relative to the spacecraft state's frame,
+    /// expressed in body axes in radians per second.
+    ///
+    /// :type q_sc_to_b: Quaternion
+    /// :type sc_state: Orbit
+    /// :type omega_body_rad_s: numpy.ndarray
+    /// :rtype: tuple[Quaternion, Orbit]
+    #[pyo3(name = "transform_state_with_rate")]
+    fn py_transform_state_with_rate(
+        &self,
+        q_sc_to_b: EulerParameter,
+        sc_state: CartesianState,
+        omega_body_rad_s: PyReadonlyArray1<'_, f64>,
+    ) -> PyResult<(EulerParameter, CartesianState)> {
+        let rate = to_vec3(omega_body_rad_s, "omega_body_rad_s")?;
+        Ok(self.transform_state_with_rate(q_sc_to_b, sc_state, rate)?)
     }
 
     // getters
