@@ -9,7 +9,7 @@
  */
 
 use core::fmt;
-use hifitime::{Duration, Epoch, TimeUnits};
+use hifitime::Epoch;
 use snafu::{ResultExt, ensure};
 
 use crate::{
@@ -29,7 +29,9 @@ use super::posvel::PositionVelocityRecord;
 #[derive(PartialEq)]
 pub struct LagrangeSetType8<'a> {
     pub first_state_epoch: Epoch,
-    pub step_size: Duration,
+    // Keep the step size in seconds because some SPKs use sub-nanosecond step sizes
+    // but hifitime only supports one nanosecond
+    pub step_size_s: f64,
     pub degree: usize,
     pub num_records: usize,
     pub record_data: &'a [f64],
@@ -41,7 +43,7 @@ impl fmt::Display for LagrangeSetType8<'_> {
             f,
             "Lagrange Type 8: start: {:E}\tstep: {}\twindow size: {}\tnum records: {}\tlen data: {}",
             self.first_state_epoch,
-            self.step_size,
+            self.step_size_s,
             self.degree,
             self.num_records,
             self.record_data.len()
@@ -49,21 +51,105 @@ impl fmt::Display for LagrangeSetType8<'_> {
     }
 }
 
-impl<'a> LagrangeSetType8<'a> {
-    pub(crate) fn interpolate(
-        &self,
-        epoch_et_s: f64,
-        t0: f64,
-        h: f64,
-        compute_derivative: bool,
-    ) -> Result<(Vector3, Vector3), InterpolationError> {
-        if h.abs() < f64::EPSILON {
-            return Err(InterpolationError::CorruptedData {
-                what: "step size is zero",
+impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
+    type RecordKind = PositionVelocityRecord;
+    const DATASET_NAME: &'static str = "Lagrange Type 8";
+
+    fn from_f64_slice(slice: &'a [f64]) -> Result<Self, DecodingError> {
+        ensure!(
+            slice.len() >= 5,
+            TooFewDoublesSnafu {
+                dataset: Self::DATASET_NAME,
+                need: 5_usize,
+                got: slice.len()
+            }
+        );
+
+        // For this kind of record, the metadata is stored at the very end of the dataset, so we need to read that first.
+        let seconds_since_j2000 = slice[slice.len() - 4];
+        if !seconds_since_j2000.is_finite() {
+            return Err(DecodingError::Integrity {
+                source: IntegrityError::SubNormal {
+                    dataset: Self::DATASET_NAME,
+                    variable: "seconds since J2000 ET",
+                },
             });
         }
 
+        let first_state_epoch = Epoch::from_et_seconds(seconds_since_j2000);
+        let step_size_s = slice[slice.len() - 3];
+        if !step_size_s.is_finite() || step_size_s < f64::EPSILON {
+            // Disallow negative step sizes, or generally too small
+            return Err(DecodingError::Integrity {
+                source: IntegrityError::SubNormal {
+                    dataset: Self::DATASET_NAME,
+                    variable: "step size in seconds",
+                },
+            });
+        }
+
+        // Bound the degree on the raw f64 rather than after the cast: a large value in the
+        // footer saturates the usize cast, so `degree + 1` overflows before the window size
+        // is compared to MAX_SAMPLES, and a negative or NaN value would land on zero instead.
+        let degree_f64 = slice[slice.len() - 2];
+        if !(0.0..MAX_SAMPLES as f64).contains(&degree_f64) {
+            return Err(DecodingError::Integrity {
+                source: IntegrityError::InvalidValue {
+                    dataset: Self::DATASET_NAME,
+                    variable: "interpolation window size",
+                    value: degree_f64,
+                    reason: "degree must be positive and its window size (degree + 1) at most MAX_SAMPLES (32)",
+                },
+            });
+        }
+        let degree = degree_f64 as usize;
+        let num_records = slice[slice.len() - 1] as usize;
+
+        let record_data = &slice[0..slice.len() - 4];
+        // num_records is an untrusted f64 cast to usize, so a crafted footer value saturates the
+        // cast and the record-area size multiply overflows before the length check runs. Match the
+        // Type 12 Hermite decoder and compute the size with saturating_mul.
+        let need = num_records.saturating_mul(6);
+        ensure!(
+            record_data.len() == need,
+            TooFewDoublesSnafu {
+                dataset: Self::DATASET_NAME,
+                need,
+                got: record_data.len(),
+            }
+        );
+
+        Ok(Self {
+            first_state_epoch,
+            step_size_s,
+            degree,
+            num_records,
+            record_data,
+        })
+    }
+
+    fn nth_record(&self, n: usize) -> Result<Self::RecordKind, DecodingError> {
+        let rcrd_len = 6;
+        Ok(Self::RecordKind::from_slice_f64(
+            self.record_data
+                .get(n * rcrd_len..(n + 1) * rcrd_len)
+                .ok_or(DecodingError::InaccessibleBytes {
+                    start: n * rcrd_len,
+                    end: (n + 1) * rcrd_len,
+                    size: self.record_data.len(),
+                })?,
+        ))
+    }
+
+    fn evaluate<S: NAIFSummaryRecord>(
+        &self,
+        epoch_et_s: f64,
+        _: &S,
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         // Find the index such that t0 + idx * h <= et < t0 + (idx + 1) * h
+        let t0 = self.first_state_epoch.to_et_seconds();
+        let h = self.step_size_s;
         let idx_f = (epoch_et_s - t0) / h;
 
         // Exact match check
@@ -118,111 +204,6 @@ impl<'a> LagrangeSetType8<'a> {
         } else {
             lagrange_eval_state::<false>(nodes, states, query)
         }
-    }
-}
-
-impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
-    type RecordKind = PositionVelocityRecord;
-    const DATASET_NAME: &'static str = "Lagrange Type 8";
-
-    fn from_f64_slice(slice: &'a [f64]) -> Result<Self, DecodingError> {
-        ensure!(
-            slice.len() >= 5,
-            TooFewDoublesSnafu {
-                dataset: Self::DATASET_NAME,
-                need: 5_usize,
-                got: slice.len()
-            }
-        );
-
-        // For this kind of record, the metadata is stored at the very end of the dataset, so we need to read that first.
-        let seconds_since_j2000 = slice[slice.len() - 4];
-        if !seconds_since_j2000.is_finite() {
-            return Err(DecodingError::Integrity {
-                source: IntegrityError::SubNormal {
-                    dataset: Self::DATASET_NAME,
-                    variable: "seconds since J2000 ET",
-                },
-            });
-        }
-
-        let first_state_epoch = Epoch::from_et_seconds(seconds_since_j2000);
-        let step_size_s = slice[slice.len() - 3];
-        if !step_size_s.is_finite() {
-            return Err(DecodingError::Integrity {
-                source: IntegrityError::SubNormal {
-                    dataset: Self::DATASET_NAME,
-                    variable: "step size in seconds",
-                },
-            });
-        }
-
-        let step_size = step_size_s.seconds();
-        // Bound the degree on the raw f64 rather than after the cast: a large value in the
-        // footer saturates the usize cast, so `degree + 1` overflows before the window size
-        // is compared to MAX_SAMPLES, and a negative or NaN value would land on zero instead.
-        let degree_f64 = slice[slice.len() - 2];
-        if !(0.0..MAX_SAMPLES as f64).contains(&degree_f64) {
-            return Err(DecodingError::Integrity {
-                source: IntegrityError::InvalidValue {
-                    dataset: Self::DATASET_NAME,
-                    variable: "interpolation window size",
-                    value: degree_f64,
-                    reason: "degree must be positive and its window size (degree + 1) at most MAX_SAMPLES (32)",
-                },
-            });
-        }
-        let degree = degree_f64 as usize;
-        let num_records = slice[slice.len() - 1] as usize;
-
-        let record_data = &slice[0..slice.len() - 4];
-        // num_records is an untrusted f64 cast to usize, so a crafted footer value saturates the
-        // cast and the record-area size multiply overflows before the length check runs. Match the
-        // Type 12 Hermite decoder and compute the size with saturating_mul.
-        let need = num_records.saturating_mul(6);
-        ensure!(
-            record_data.len() == need,
-            TooFewDoublesSnafu {
-                dataset: Self::DATASET_NAME,
-                need,
-                got: record_data.len(),
-            }
-        );
-
-        Ok(Self {
-            first_state_epoch,
-            step_size,
-            degree,
-            num_records,
-            record_data,
-        })
-    }
-
-    fn nth_record(&self, n: usize) -> Result<Self::RecordKind, DecodingError> {
-        let rcrd_len = 6;
-        Ok(Self::RecordKind::from_slice_f64(
-            self.record_data
-                .get(n * rcrd_len..(n + 1) * rcrd_len)
-                .ok_or(DecodingError::InaccessibleBytes {
-                    start: n * rcrd_len,
-                    end: (n + 1) * rcrd_len,
-                    size: self.record_data.len(),
-                })?,
-        ))
-    }
-
-    fn evaluate<S: NAIFSummaryRecord>(
-        &self,
-        epoch_et_s: f64,
-        _: &S,
-        compute_derivative: bool,
-    ) -> Result<(Vector3, Vector3), InterpolationError> {
-        self.interpolate(
-            epoch_et_s,
-            self.first_state_epoch.to_et_seconds(),
-            self.step_size.to_seconds(),
-            compute_derivative,
-        )
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -660,12 +641,12 @@ mod ut_lagrange {
     fn test_lagrange_type8() {
         let num_records = 100;
         let degree = 3;
-        let h = 60.0;
-        let t0 = Epoch::from_et_seconds(0.0);
+        let step_size_s = 60.0;
+        let first_state_epoch = Epoch::from_et_seconds(0.0);
 
         let mut record_data = Vec::with_capacity(num_records * 6);
         for i in 0..num_records {
-            let t = (i as f64) * h;
+            let t = (i as f64) * step_size_s;
             // Quadratic motion: x = t^2 + t + 1, vx = 2t + 1
             record_data.push(t * t + t + 1.0); // x
             record_data.push(0.0); // y
@@ -676,8 +657,8 @@ mod ut_lagrange {
         }
 
         let dataset = LagrangeSetType8 {
-            first_state_epoch: t0,
-            step_size: h.seconds(),
+            first_state_epoch,
+            step_size_s,
             degree,
             num_records,
             record_data: &record_data,
@@ -704,9 +685,9 @@ mod ut_lagrange {
         assert!((result.0.x - (10.0 * 10.0 + 10.0 + 1.0)).abs() < 1e-12);
 
         // Test near end
-        let epoch = (num_records as f64 - 1.5) * h;
+        let epoch = (num_records as f64 - 1.5) * step_size_s;
         let result = dataset.evaluate(epoch, &summary, true).unwrap();
-        let et = (num_records as f64 - 1.5) * h;
+        let et = (num_records as f64 - 1.5) * step_size_s;
         assert!((result.0.x - (et * et + et + 1.0)).abs() < 1e-12);
     }
 

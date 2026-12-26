@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anise::constants::orientations::{ECLIPJ2000, ITRF20};
+#[allow(unused_imports)] // Actually used.
 use anise::prelude::NAIFSummaryRecord;
 use anise_eop::{
     BpcValidationReport, DEFAULT_VALIDATION_SAMPLES_PER_RECORD, EARTH_ITRF20_FILE_PREFIX, EopError,

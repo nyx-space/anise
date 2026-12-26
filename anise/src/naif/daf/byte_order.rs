@@ -41,6 +41,7 @@ fn pointer(bytes: &[u8], offset: usize, endian: Endian, limit: usize) -> Result<
 
 /// Convert a DAF/SPK or DAF/PCK to the requested IEEE byte order.
 /// Only numerical words are swapped; character records and padding are preserved.
+/// IMPORTANT: This function will perform many allocations to convert the DAF in-memory
 pub fn convert_daf_endianness(bytes: &[u8], target: Endian) -> Result<Vec<u8>, DAFError> {
     let (record, _) = FileRecord::read_from_prefix(bytes).map_err(|_| DAFError::ByteOrder {
         reason: "truncated file record",
