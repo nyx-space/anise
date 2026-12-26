@@ -643,9 +643,19 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
 }
 
 impl<R: NAIFSummaryRecord> DAF<R> {
-    /// Parse a SPICE DAF. Foreign IEEE byte order is converted to native order.
+    /// Parse the provided bytes as a SPICE Double Array File.
     ///
-    /// Conversion changes the underlying bytes and their CRC32.
+    /// # DAF File Structure
+    /// A DAF is composed of three main parts:
+    /// 1. **File Record:** The first 1024 bytes describe the byte order, summary
+    ///    dimensions and pointers to the other sections.
+    /// 2. **Comment Area:** Optional text describing the file.
+    /// 3. **Summary/Name Records and Data:** Segment descriptors, names and data arrays.
+    ///
+    /// # Parsing Process
+    /// 1. Read the file record and convert foreign IEEE data to native byte order.
+    ///    Conversion changes the underlying bytes and their CRC32.
+    /// 2. Check the first name record and build the segment index.
     pub fn parse(bytes: Bytes) -> Result<Self, DAFError> {
         Self::parse_with_crc(bytes, None)
     }
@@ -676,7 +686,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
             index: HashMap::new(),
             index_complete: false,
         };
-        // Ensure tha twe can parse the first name record.
+        // Ensure that we can parse the first name record.
         me.name_record(None)?;
         // Build the index for all of the NAIF IDs which are ordered in the file.
         let mut index: HashMap<i32, Vec<(R, Option<usize>, usize)>> = HashMap::new();

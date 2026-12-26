@@ -101,11 +101,16 @@ impl Almanac {
             }
             DafDataType::Type8LagrangeEqualStep => {
                 let (data, start, step) = spk_data
-                    .decode_from_summary(summary, idx_in_spk, LagrangeSetType8::decode)
+                    .decode_from_summary(summary, idx_in_spk, |slice| {
+                        let data = LagrangeSetType8::from_f64_slice(slice)?;
+                        // The validated footer preserves sub-nanosecond sampling lost in Duration.
+                        let footer = &slice[data.record_data.len()..];
+                        Ok((data, footer[0], footer[1]))
+                    })
                     .context(SPKSnafu {
                         action: "fetching data for interpolation",
                     })?;
-                data.interpolate(epoch_et_s, Some((start, step)), compute_velocity)
+                data.interpolate(epoch_et_s, start, step, compute_velocity)
                     .context(EphemInterpolationSnafu)?
             }
             DafDataType::Type9LagrangeUnequalStep => {
