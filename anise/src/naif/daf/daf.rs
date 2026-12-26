@@ -11,10 +11,11 @@
 use super::file_record::FileRecordError;
 use super::{
     DAFError, DecodingNameSnafu, DecodingSummarySnafu, FileRecordSnafu, NAIFDataSet, NAIFRecord,
-    NAIFSummaryRecord,
+    NAIFSummaryRecord, convert_daf_endianness,
 };
 pub use super::{FileRecord, NameRecord, SummaryRecord};
 use crate::errors::{DecodingError, InputOutputError};
+use crate::naif::Endian;
 use crate::naif::daf::DecodingDataSnafu;
 use crate::{DBL_SIZE, errors::IntegrityError};
 use bytes::{Bytes, BytesMut};
@@ -434,15 +435,6 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
         this_summary: &R,
         idx: usize,
     ) -> Result<S, DAFError> {
-        self.decode_from_summary(this_summary, idx, S::from_f64_slice)
-    }
-
-    pub(crate) fn decode_from_summary<'a, T>(
-        &'a self,
-        this_summary: &R,
-        idx: usize,
-        decode: fn(&'a [f64]) -> Result<T, DecodingError>,
-    ) -> Result<T, DAFError> {
         // Grab the data in native endianness
         if self.file_record.is_empty() || this_summary.is_empty() {
             return Err(DAFError::FileRecord {
@@ -496,7 +488,7 @@ impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
         );
 
         // Convert it
-        decode(data).context(DecodingDataSnafu { kind: R::NAME, idx })
+        S::from_f64_slice(data).context(DecodingDataSnafu { kind: R::NAME, idx })
     }
 
     pub fn comments(&self) -> Result<Option<String>, DAFError> {
@@ -647,14 +639,11 @@ impl<R: NAIFSummaryRecord> DAF<R> {
     ///
     /// # DAF File Structure
     /// A DAF is composed of three main parts:
-    /// 1. **File Record:** The first 1024 bytes describe the byte order, summary
-    ///    dimensions and pointers to the other sections.
-    /// 2. **Comment Area:** Optional text describing the file.
-    /// 3. **Summary/Name Records and Data:** Segment descriptors, names and data arrays.
-    ///
+    /// 1. **File Record:** The first record (1024 bytes) of the file. It contains metadata about the file, such as the endianness, the number of records, and pointers to the other sections.
+    /// 2. **Comment Area:** An optional area for storing comments.
+    /// 3. **Summary/Name Records and Data:** The remaining records contain the summary records, name records, and the actual data arrays. The file record contains pointers to the start of these sections.
     /// # Parsing Process
-    /// 1. Read the file record and convert foreign IEEE data to native byte order.
-    ///    Conversion changes the underlying bytes and their CRC32.
+    /// 1. Read the file record and convert foreign IEEE data to native byte order (require memory allocations). Conversion changes the underlying bytes and their CRC32.
     /// 2. Check the first name record and build the segment index.
     pub fn parse(bytes: Bytes) -> Result<Self, DAFError> {
         Self::parse_with_crc(bytes, None)
@@ -666,8 +655,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
                 source: FileRecordError::WrongEndian,
                 ..
             }) => {
-                bytes = super::convert_daf_endianness(&bytes, crate::naif::Endian::u64_native())?
-                    .into();
+                bytes = convert_daf_endianness(&bytes, Endian::u64_native())?.into();
                 warn!(
                     "DAF converted to native byte order. Its in-memory CRC32 differs from the file CRC32."
                 );
