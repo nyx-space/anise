@@ -281,8 +281,8 @@ impl UsualConstants {
     /// Mean angular velocity of the Moon in deg/s, computed from hifitime:
     /// ```py
     /// >>> moon_period = Unit.Day*27+Unit.Hour*7+Unit.Minute*43+Unit.Second*12
-    /// >>> tau/moon_period.to_seconds()
-    /// 2.661698975163682e-06
+    /// >>> 360/moon_period.to_seconds()
+    /// 0.0001525041176111755
     /// ```
     /// Source: https://www.britannica.com/science/month#ref225844 via https://en.wikipedia.org/w/index.php?title=Lunar_day&oldid=1180701337
     const MEAN_MOON_ANGULAR_VELOCITY_DEG_S: f64 = MEAN_MOON_ANGULAR_VELOCITY_DEG_S;
