@@ -404,7 +404,7 @@ fn compute_occultation_percentage(
     }
 }
 
-/// Compute the area of the circular segment of radius r and chord length d
+/// Area of a circular segment of radius r, with signed distance d from center to chord.
 fn circ_seg_area(r: f64, d: f64) -> f64 {
     if d >= r {
         0.0
