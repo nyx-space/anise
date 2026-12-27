@@ -107,14 +107,20 @@ class Instrument:
         """Checks if a target is visible within the Field of View."""
 
     def transform_state(
-        self, q_sc_to_b: rotation.Quaternion, sc_state: astro.Orbit
+        self,
+        q_sc_to_b: rotation.Quaternion,
+        sc_state: astro.Orbit,
+        omega_body_deg_s: typing.Optional[numpy.ndarray] = None,
     ) -> tuple[rotation.Quaternion, astro.Orbit]:
         """Computes the state (orientation + Cartesian state) of the instrument
         at a specific instant, given the spacecraft's state.
 
+        WARNING: Transport theorem is only applied if `omega_body_deg_s` is provided.
+        It must be the angular velocity of the spacecraft body frame relative to the `sc_state` frame in body axes in deg/s.
+
         NOTE: This call will return an error if the reference frames are not adequate.
         Example:
-        - If the mounting quaterion (q_to_i) frame does not match in sc_attitude_to_body "to" frame IDs"""
+        - If the mounting quaternion (`q_to_i`) "from" frame does not match `q_sc_to_b` "to" frame ID."""
 
     def __repr__(self) -> str:
         """Return repr(self)."""
