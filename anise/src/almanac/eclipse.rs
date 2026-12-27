@@ -375,7 +375,7 @@ fn compute_occultation_percentage(
     r_ls_prime: f64,
     r_fobj_prime: f64,
 ) -> AlmanacResult<f64> {
-    if d_prime - r_ls_prime > r_fobj_prime {
+    if d_prime - r_ls_prime >= r_fobj_prime {
         // If the closest point where the apparent radius of the back object _starts_ is further
         // away than the furthest point where the front object's shadow can reach, then the light
         // source is totally visible.
@@ -621,7 +621,7 @@ mod ut_los {
 
         let pct = compute_occultation_percentage(d_prime, r_ls_prime, r_fobj_prime).unwrap();
 
-        println!("External Tangency Percentage: {}", pct);
+        println!("External Tangency Percentage: {pct}");
         assert!(pct <= 0.001);
 
         // Case 2: Inside Body Unit Mismatch
@@ -658,7 +658,12 @@ mod ut_los {
 
         let pct_inside = compute_occultation_percentage(d_prime, r_ls_prime, r_fobj_prime).unwrap();
 
-        println!("Inside Small Body Percentage: {}", pct_inside);
+        println!("Inside Small Body Percentage: {pct_inside}");
         assert!(pct_inside >= 99.999);
+
+        // Case 3: At boundary
+        let pct_at_boundary = compute_occultation_percentage(0.75, 0.25, 0.5).unwrap();
+        println!("At boundary : {pct_at_boundary}");
+        assert!(dbg!(pct_at_boundary).abs() < f64::EPSILON);
     }
 }
