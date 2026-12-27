@@ -10,6 +10,7 @@
 
 use pyo3::prelude::*;
 
+use crate::math::cartesian::CartesianState;
 use crate::math::rotation::EulerParameter;
 
 use super::{FovShape, Instrument};
@@ -55,6 +56,35 @@ impl Instrument {
             offset_i_km: translation,
             fov,
         })
+    }
+
+    /// Computes the state (orientation + Cartesian state) of the instrument
+    /// at a specific instant, given the spacecraft's state.
+    ///
+    /// WARNING: Transport theorem is only applied if `omega_body_deg_s` is provided.
+    /// It must be the angular velocity of the spacecraft body frame relative to the `sc_state` frame in body axes in deg/s.
+    ///
+    /// NOTE: This call will return an error if the reference frames are not adequate.
+    /// Example:
+    /// - If the mounting quaternion (`q_to_i`) "from" frame does not match `q_sc_to_b` "to" frame ID.
+    ///
+    /// :type q_sc_to_b: Quaternion
+    /// :type sc_state: Orbit
+    /// :type omega_body_deg_s: numpy.array, optional
+    /// :rtype: tuple[Quaternion, Orbit]
+    #[pyo3(name = "transform_state", signature = (q_sc_to_b, sc_state, omega_body_deg_s = None))]
+    fn py_transform_state<'py>(
+        &self,
+        q_sc_to_b: EulerParameter,
+        sc_state: CartesianState,
+        omega_body_deg_s: Option<PyReadonlyArray1<'py, f64>>,
+    ) -> PyResult<(EulerParameter, CartesianState)> {
+        let omega_body_deg_s = omega_body_deg_s
+            .map(|arr| to_vec3(arr, "omega_body_deg_s"))
+            .transpose()?;
+
+        self.transform_state(q_sc_to_b, sc_state, omega_body_deg_s)
+            .map_err(Into::into)
     }
 
     // getters
