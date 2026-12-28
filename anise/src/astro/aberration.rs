@@ -280,7 +280,7 @@ impl fmt::Display for Aberration {
 /// Rotate r by phi radians about h to obtain the apparent position of the object.
 ///
 ///
-pub fn stellar_aberration(
+pub(crate) fn stellar_aberration(
     target_pos_km: Vector3,
     obs_wrt_ssb_vel_km_s: Vector3,
     ab_corr: Aberration,
@@ -302,7 +302,7 @@ pub fn stellar_aberration(
         obs_wrt_ssb_vel_km_s
     };
 
-    // Get the velocity vector scaled with respect to the speed of light (v/c)
+    // Scale the velocity vector with the speed of light (v/c)
     let vbyc = obs_velocity_km_s / SPEED_OF_LIGHT_KM_S;
 
     ensure!(

@@ -602,6 +602,9 @@ class Ephemeris:
         """Returns the time domain of this ephemeris."""
 
     def end_epoch(self) -> time.Epoch: ...
+    def frame(self, almanac: Almanac) -> time.Epoch:
+        """Returns the frame of this Ephemeris"""
+
     @classmethod
     def from_ccsds_oem_file(cls, path: str) -> Ephemeris:
         """Initializes a new Ephemeris from a file path to CCSDS OEM file."""
