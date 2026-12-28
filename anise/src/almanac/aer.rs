@@ -10,14 +10,13 @@
 
 use crate::{
     astro::{Aberration, AzElRange, aberration::stellar_aberration},
-    constants::{SPEED_OF_LIGHT_KM_S, frames::SSB_ICRS, orientations::ICRS},
+    constants::SPEED_OF_LIGHT_KM_S,
+    constants::{frames::SSB_ICRS, orientations::ICRS},
     ephemerides::{EphemerisError, EphemerisPhysicsSnafu},
     errors::{AlmanacError, EphemerisSnafu, PhysicsError},
     frames::Frame,
-    math::{
-        Vector3,
-        angles::{between_0_360, between_pm_180},
-    },
+    math::Vector3,
+    math::angles::{between_0_360, between_pm_180},
     prelude::Orbit,
     structure::{dataset::DataSetError, location::Location, lookuptable::LutError},
 };
@@ -278,7 +277,7 @@ impl Almanac {
 
     /// Computes the azimuth, elevation, range, and range-rate of a moving target (`eval_rx`)
     /// seen from the transmitter/observer state (`tx`), using one-way Picard light-time iteration
-    /// when `ab_corr` is `Some`.
+    /// when `ab_corr` is `Some`. Use this for light-time correction AER when not a location.
     ///
     /// When `ab_corr` is `None`, this evaluates `eval_rx(tx.epoch)` once and delegates directly to
     /// [`azimuth_elevation_range_sez`](Self::azimuth_elevation_range_sez).
@@ -296,114 +295,135 @@ impl Almanac {
     where
         F: Fn(Epoch) -> AlmanacResult<Orbit>,
     {
-        let Some(ab_corr) = ab_corr else {
-            let rx = eval_rx(tx.epoch)?;
-            return self.azimuth_elevation_range_sez(rx, tx, obstructing_body, None);
-        };
+        if let Some(ab_corr) = ab_corr {
+            let leg = self.solve_one_way_picard(tx, eval_rx, ab_corr, false)?;
 
-        let leg = self.solve_one_way_picard(tx, eval_rx, ab_corr, false)?;
-        let lt_sign = if ab_corr.transmit_mode { 1.0 } else { -1.0 };
-
-        let (r_obs_icrf, v_obs_icrf, r_tgt_icrf, v_tgt_icrf) = if ab_corr.transmit_mode {
-            (
-                leg.r_start_icrf_km,
-                leg.v_start_icrf_km_s,
-                leg.r_end_icrf_km,
-                leg.v_end_icrf_km_s,
-            )
-        } else {
-            (
-                leg.r_end_icrf_km,
-                leg.v_end_icrf_km_s,
-                leg.r_start_icrf_km,
-                leg.v_start_icrf_km_s,
-            )
-        };
-
-        // Check line-of-sight obstruction before stellar aberration, evaluating the obstructing
-        // body at the epoch when the photon passes it (`epoch_ob = tx.epoch + lt_sign * tau_ob`,
-        // e.g. ~1.3 s before ground reception for a lunar orbiter), and reusing line_of_sight_obstructed.
-        let mut obstructed_by = None;
-        if let Some(obstructing_body) = obstructing_body {
-            let mut epoch_ob = tx.epoch;
-            let mut r_ob_icrf = Vector3::zeros();
-            let ob_iters = if ab_corr.converged { 3 } else { 1 };
-            for _ in 0..=ob_iters {
-                r_ob_icrf = self
-                    .translate(
-                        obstructing_body.ephemeris_id,
-                        SSB_ICRS,
-                        epoch_ob,
-                        false,
-                        None,
+            let (r_obs_icrf_km, v_obs_icrf_km_s, r_tgt_icrf_km, v_tgt_icrf_km_s, lt_sign) =
+                if ab_corr.transmit_mode {
+                    (
+                        leg.r_start_icrf_km,
+                        leg.v_start_icrf_km_s,
+                        leg.r_end_icrf_km,
+                        leg.v_end_icrf_km_s,
+                        1.0,
                     )
+                } else {
+                    (
+                        leg.r_end_icrf_km,
+                        leg.v_end_icrf_km_s,
+                        leg.r_start_icrf_km,
+                        leg.v_start_icrf_km_s,
+                        -1.0,
+                    )
+                };
+
+            // Check line-of-sight obstruction before stellar aberration, evaluating the obstructing
+            // body at the epoch when the photon passes it (`epoch_ob = tx.epoch + lt_sign * tau_ob`,
+            // e.g. ~1.3 s before ground reception for a lunar orbiter).
+            let mut obstructed_by = None;
+            if let Some(obstructing_body) = obstructing_body {
+                let mut epoch_ob = tx.epoch;
+                let mut r_ob_icrf_km = Vector3::zeros();
+                let ob_iters = if ab_corr.converged { 3 } else { 1 };
+                for _ in 0..=ob_iters {
+                    r_ob_icrf_km = self
+                        .translate(
+                            obstructing_body.ephemeris_id,
+                            SSB_ICRS,
+                            epoch_ob,
+                            false,
+                            None,
+                        )
+                        .context(EphemerisSnafu {
+                            action: "computing obstructing body state for AER",
+                        })?
+                        .radius_km;
+                    let tau_ob_s = (r_ob_icrf_km - r_obs_icrf_km).norm() / SPEED_OF_LIGHT_KM_S;
+                    epoch_ob = tx.epoch + (lt_sign * tau_ob_s).seconds();
+                }
+
+                let ob_icrs = obstructing_body.with_orient(ICRS);
+                let r_tgt_ob_km = r_tgt_icrf_km - r_ob_icrf_km;
+                let r_obs_ob_km = r_obs_icrf_km - r_ob_icrf_km;
+                let obs_wrt_ob = Orbit::new(
+                    r_obs_ob_km.x,
+                    r_obs_ob_km.y,
+                    r_obs_ob_km.z,
+                    0.0,
+                    0.0,
+                    0.0,
+                    tx.epoch,
+                    ob_icrs,
+                );
+                let tgt_wrt_ob = Orbit::new(
+                    r_tgt_ob_km.x,
+                    r_tgt_ob_km.y,
+                    r_tgt_ob_km.z,
+                    0.0,
+                    0.0,
+                    0.0,
+                    tx.epoch,
+                    ob_icrs,
+                );
+                if self.line_of_sight_obstructed(obs_wrt_ob, tgt_wrt_ob, ob_icrs, None)? {
+                    obstructed_by = Some(obstructing_body);
+                }
+            }
+
+            // Build the apparent SSB_ICRS state at tx.epoch (same dlt/stellar formulation as translate)
+            // and delegate rotation, SEZ projection, and az/el calculation to azimuth_elevation_range_sez.
+            let mut rho_icrf_km = r_tgt_icrf_km - r_obs_icrf_km;
+            let range_km = rho_icrf_km.norm();
+            let (vel_icrf_app_km_s, range_rate_km_s) = if range_km > 0.0 {
+                let inv_c_r = 1.0 / (SPEED_OF_LIGHT_KM_S * range_km);
+                let r_dot_v_rel = rho_icrf_km.dot(&(v_tgt_icrf_km_s - v_obs_icrf_km_s));
+                let r_dot_v_tgt_km_s = rho_icrf_km.dot(&v_tgt_icrf_km_s);
+                let dlt = (inv_c_r * r_dot_v_rel) / (1.0 - lt_sign * r_dot_v_tgt_km_s * inv_c_r);
+                (
+                    v_tgt_icrf_km_s * (1.0 + lt_sign * dlt),
+                    dlt * SPEED_OF_LIGHT_KM_S,
+                )
+            } else {
+                (v_tgt_icrf_km_s, f64::NAN)
+            };
+
+            if ab_corr.stellar && range_km > 0.0 {
+                // Importantly, we do not modify the range or range-rate after we account for the stellar aberration.
+                // Stellar aberration only affects angles, think of the "running in the rain" analogy: you tilt your
+                // umbrella to for the droplets of water to hit it straight-on, but it does not change the distance
+                // that they traveled.
+                rho_icrf_km = stellar_aberration(rho_icrf_km, v_obs_icrf_km_s, ab_corr)
+                    .context(EphemerisPhysicsSnafu {
+                        action: "computing stellar aberration for AER",
+                    })
                     .context(EphemerisSnafu {
-                        action: "computing obstructing body state for AER",
-                    })?
-                    .radius_km;
-                let tau_ob_s = (r_ob_icrf - r_obs_icrf).norm() / SPEED_OF_LIGHT_KM_S;
-                epoch_ob = tx.epoch + (lt_sign * tau_ob_s).seconds();
+                        action: "computing AER with light time",
+                    })?;
             }
 
-            let ob_icrs = obstructing_body.with_orient(ICRS);
-            let r_tgt_ob = r_tgt_icrf - r_ob_icrf;
-            let r_obs_ob = r_obs_icrf - r_ob_icrf;
-            let obs_wrt_ob = Orbit::new(
-                r_obs_ob.x, r_obs_ob.y, r_obs_ob.z, 0.0, 0.0, 0.0, tx.epoch, ob_icrs,
+            // Apparent position in ICRF
+            let pos_icrf_app_km = r_obs_icrf_km + rho_icrf_km;
+            let apparent_rx = Orbit::new(
+                pos_icrf_app_km.x,
+                pos_icrf_app_km.y,
+                pos_icrf_app_km.z,
+                vel_icrf_app_km_s.x,
+                vel_icrf_app_km_s.y,
+                vel_icrf_app_km_s.z,
+                tx.epoch,
+                SSB_ICRS,
             );
-            let tgt_wrt_ob = Orbit::new(
-                r_tgt_ob.x, r_tgt_ob.y, r_tgt_ob.z, 0.0, 0.0, 0.0, tx.epoch, ob_icrs,
-            );
-            if self.line_of_sight_obstructed(obs_wrt_ob, tgt_wrt_ob, ob_icrs, None)? {
-                obstructed_by = Some(obstructing_body);
-            }
-        }
 
-        // Build the apparent SSB_ICRS state at tx.epoch (same dlt/stellar formulation as translate)
-        // and delegate rotation, SEZ projection, and az/el calculation to azimuth_elevation_range_sez.
-        let mut rho_icrf = r_tgt_icrf - r_obs_icrf;
-        let range_km = rho_icrf.norm();
-        let (apparent_vel_icrf, range_rate_km_s) = if range_km > 0.0 {
-            let inv_c_r = 1.0 / (SPEED_OF_LIGHT_KM_S * range_km);
-            let r_dot_v_rel = rho_icrf.dot(&(v_tgt_icrf - v_obs_icrf));
-            let r_dot_v_tgt = rho_icrf.dot(&v_tgt_icrf);
-            let dlt = (inv_c_r * r_dot_v_rel) / (1.0 - lt_sign * r_dot_v_tgt * inv_c_r);
-            (
-                v_tgt_icrf * (1.0 + lt_sign * dlt),
-                dlt * SPEED_OF_LIGHT_KM_S,
-            )
+            let mut aer = self.azimuth_elevation_range_sez(apparent_rx, tx, None, None)?;
+            aer.obstructed_by = obstructed_by;
+            aer.range_km = range_km;
+            aer.range_rate_km_s = range_rate_km_s;
+            aer.light_time = leg.light_time;
+            Ok(aer)
         } else {
-            (v_tgt_icrf, f64::NAN)
-        };
-
-        if ab_corr.stellar && range_km > 0.0 {
-            rho_icrf = stellar_aberration(rho_icrf, v_obs_icrf, ab_corr)
-                .context(EphemerisPhysicsSnafu {
-                    action: "computing stellar aberration for AER",
-                })
-                .context(EphemerisSnafu {
-                    action: "computing AER with light time",
-                })?;
+            let rx = eval_rx(tx.epoch)?;
+            self.azimuth_elevation_range_sez(rx, tx, obstructing_body, None)
         }
-
-        let apparent_pos_icrf = r_obs_icrf + rho_icrf;
-        let apparent_rx = Orbit::new(
-            apparent_pos_icrf.x,
-            apparent_pos_icrf.y,
-            apparent_pos_icrf.z,
-            apparent_vel_icrf.x,
-            apparent_vel_icrf.y,
-            apparent_vel_icrf.z,
-            tx.epoch,
-            SSB_ICRS,
-        );
-
-        let mut aer = self.azimuth_elevation_range_sez(apparent_rx, tx, None, None)?;
-        aer.obstructed_by = obstructed_by;
-        aer.range_km = range_km;
-        aer.range_rate_km_s = range_rate_km_s;
-        aer.light_time = leg.light_time;
-        Ok(aer)
     }
 
     /// Computes the azimuth, elevation, range, and range-rate of a moving target (`eval_rx`)
@@ -448,7 +468,7 @@ impl Almanac {
             Err(source) => Err(AlmanacError::Ephemeris {
                 action: "AER from location: could not build transmitter state",
                 source: Box::new(EphemerisError::EphemerisPhysics {
-                    action: "try_latlongalt_omega",
+                    action: "try_latlongalt",
                     source,
                 }),
             }),
@@ -1071,7 +1091,7 @@ mod ut_aer {
         let moon_wrt_earth = almanac
             .state_of(MOON_ICRS.ephemeris_id, EARTH_ICRS, epoch, None)
             .unwrap();
-        let behind_moon_dir = moon_wrt_earth.radius_km.normalize();
+        let behind_moon_dir = moon_wrt_earth.r_hat();
         let behind_moon_km = behind_moon_dir * 3000.0;
         let eval_behind_moon = |epoch_eval: Epoch| {
             Ok(Orbit::new(

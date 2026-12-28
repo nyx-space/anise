@@ -272,10 +272,14 @@ impl Event {
                 if self.scalar.is_local_time() {
                     current_val *= 360.0 / 24.0;
                     desired_val *= 360.0 / 24.0;
-                } else if let ScalarExpr::Modulo { v: _, ref m } = self.scalar
-                    && let Some(orbit) = orbit
-                {
-                    let modmax = m.evaluate(orbit, self.ab_corr, almanac)?;
+                } else if let ScalarExpr::Modulo { v: _, ref m } = self.scalar {
+                    let modmax = m.evaluate(
+                        orbit.ok_or_else(|| AnalysisError::GenericAnalysisError {
+                            err: "must provide an orbit to Modulo".to_string(),
+                        })?,
+                        self.ab_corr,
+                        almanac,
+                    )?;
                     if modmax >= 1e-12 {
                         current_val *= 360.0 / modmax;
                         desired_val *= 360.0 / modmax;

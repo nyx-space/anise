@@ -84,7 +84,6 @@ impl Almanac {
     where
         F: Fn(Epoch) -> AlmanacResult<Orbit>,
     {
-        // Fail immediately if relativistic corrections are requested without Sun gravitational parameter.
         let sun_mu_km3_s2 = if relativistic {
             Some(
                 self.frame_info(SUN_J2000)
@@ -111,6 +110,7 @@ impl Almanac {
         let num_it = if ab_corr.converged { 3 } else { 1 };
 
         let mut tau_s = 0.0_f64;
+        let mut converged = false;
         let mut r_other_icrf_km = Vector3::zeros();
         let mut v_other_icrf_km_s = Vector3::zeros();
 
@@ -124,35 +124,43 @@ impl Almanac {
 
             let dist_km = (r_other_icrf_km - r_anchor_icrf_km).norm();
             // Geometric transit time + optional Solar Shapiro time dilation
-            let tau_geometric = dist_km / SPEED_OF_LIGHT_KM_S;
-            let tau_shapiro = if let Some(sun_mu) = sun_mu_km3_s2 {
+            let tau_geometric_s = dist_km / SPEED_OF_LIGHT_KM_S;
+            let tau_shapiro_s = if let Some(sun_mu) = sun_mu_km3_s2 {
                 // Shapiro delay requires heliocentric positions; evaluating the Sun at the leg midpoint
-                // preserves ||r_other_sun|| + ||r_anchor_sun|| >= dist_km by the triangle inequality.
+                // preserves ||r_other_sun_km|| + ||r_anchor_sun_km|| >= dist_km by the triangle inequality.
                 let epoch_mid = anchor.epoch + (0.5 * lt_sign * tau_s).seconds();
-                let r_sun_mid = self
+                let r_sun_mid_km = self
                     .translate(SUN, SSB_ICRS, epoch_mid, false, None)
                     .context(EphemerisSnafu {
                         action: "fetching Sun position for Shapiro delay",
                     })?
                     .radius_km;
-                let r_other_sun = r_other_icrf_km - r_sun_mid;
-                let r_anchor_sun = r_anchor_icrf_km - r_sun_mid;
-                shapiro_delay_s(&r_other_sun, &r_anchor_sun, dist_km, sun_mu)
+                let r_other_sun_km = r_other_icrf_km - r_sun_mid_km;
+                let r_anchor_sun_km = r_anchor_icrf_km - r_sun_mid_km;
+                shapiro_delay_s(&r_other_sun_km, &r_anchor_sun_km, dist_km, sun_mu)
             } else {
                 0.0
             };
 
-            let new_tau_s = tau_geometric + tau_shapiro;
-            let converged = (new_tau_s - tau_s).abs() < 1e-12;
+            let new_tau_s = tau_geometric_s + tau_shapiro_s;
+            // Convergence is within one nanosecond, the max precision of hifitime's Duration
+            converged = (new_tau_s - tau_s).abs() < 1e-9;
             tau_s = new_tau_s;
             if converged {
                 break;
             }
         }
 
-        // Keep epoch_other consistent with the final tau_s (avoids off-by-one lag on loop exit).
+        // Keep epoch_other consistent with the final tau_s.
         let epoch_other = anchor.epoch + (lt_sign * tau_s).seconds();
         let light_time = tau_s.seconds();
+
+        if !converged {
+            let other_orbit = eval_other(epoch_other)?;
+            let other_icrf = self.transform_to(other_orbit, SSB_ICRS, None)?;
+            r_other_icrf_km = other_icrf.radius_km;
+            v_other_icrf_km_s = other_icrf.velocity_km_s;
+        }
 
         if ab_corr.transmit_mode {
             Ok(LightTimeLeg {
@@ -182,7 +190,7 @@ impl Almanac {
 /// Signals passing near a massive object take slightly longer to travel to a target and longer to return than they
 /// would if the mass of the object were not present. The time delay is caused by time dilation, which increases
 /// the time it takes light to travel a given distance from the perspective of an outside observer.
-pub fn shapiro_delay_s(
+pub(crate) fn shapiro_delay_s(
     r_start_sun_icrf_km: &Vector3,
     r_end_sun_icrf_km: &Vector3,
     rho_km: f64,
@@ -203,12 +211,13 @@ pub fn shapiro_delay_s(
 #[cfg(test)]
 mod ut_light_time {
     use approx::assert_abs_diff_eq;
-    use hifitime::Epoch;
+    use hifitime::{Epoch, Unit};
 
     use super::shapiro_delay_s;
     use crate::{
         astro::Aberration,
-        constants::{SPEED_OF_LIGHT_KM_S, frames::SSB_ICRS},
+        constants::SPEED_OF_LIGHT_KM_S,
+        constants::frames::SSB_ICRS,
         math::Vector3,
         prelude::{Almanac, Orbit},
     };
@@ -287,15 +296,14 @@ mod ut_light_time {
         let r_sun_km = 695_700.0;
         let sun_mu_km3_s2 = 132_712_440_041.939_4;
 
-        let r1 = Vector3::new(-au_km, r_sun_km, 0.0);
-        let r2 = Vector3::new(au_km, r_sun_km, 0.0);
-        let rho = (r2 - r1).norm();
-        let delay_s = shapiro_delay_s(&r1, &r2, rho, sun_mu_km3_s2);
+        let r1_km = Vector3::new(-au_km, r_sun_km, 0.0);
+        let r2_km = Vector3::new(au_km, r_sun_km, 0.0);
+        let rho_km = (r2_km - r1_km).norm();
+        let delay = Unit::Second * shapiro_delay_s(&r1_km, &r2_km, rho_km, sun_mu_km3_s2);
 
         assert!(
-            delay_s > 110e-6 && delay_s < 130e-6,
-            "expected ~120 us one-way Shapiro delay, got {:.3} us",
-            delay_s * 1e6
+            delay > Unit::Microsecond * 110 && delay < Unit::Microsecond * 130,
+            "expected ~120 us one-way Shapiro delay, got {delay}",
         );
     }
 }
