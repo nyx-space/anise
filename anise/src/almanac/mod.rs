@@ -39,6 +39,7 @@ pub mod aer;
 pub mod bpc;
 pub mod eclipse;
 pub mod instrument;
+pub mod light_time;
 pub mod planetary;
 pub mod solar;
 pub mod spacecraft;

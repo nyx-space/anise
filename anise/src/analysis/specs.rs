@@ -177,6 +177,27 @@ impl StateSpecTrait for StateSpec {
         }
     }
 
+    /// Evaluates this state specification geometrically (without aberration correction).
+    /// Used by light-time solvers (such as Picard iteration) that apply aberration along the link.
+    fn evaluate_geometric(
+        &self,
+        epoch: Epoch,
+        almanac: &Almanac,
+    ) -> Result<CartesianState, AnalysisError> {
+        if let FrameSpec::Loaded(observer_frame) = self.observer_frame {
+            almanac
+                .state_of(self.target_id, observer_frame, epoch, None)
+                .context(AlmanacStateSpecSnafu {
+                    spec: Box::new(self.clone()),
+                    epoch,
+                })
+        } else {
+            Err(AnalysisError::YetUnimplemented {
+                err: "custom frames in not yet supported",
+            })
+        }
+    }
+
     fn ab_corr(&self) -> Option<Aberration> {
         self.ab_corr
     }
@@ -185,6 +206,17 @@ impl StateSpecTrait for StateSpec {
 pub trait StateSpecTrait: Clone + core::fmt::Debug + core::fmt::Display + Sync {
     /// Evaluates this state specification at the provided epoch, returning a cartesian state
     fn evaluate(&self, epoch: Epoch, almanac: &Almanac) -> Result<CartesianState, AnalysisError>;
+
+    /// Evaluates this state specification geometrically (without aberration correction).
+    /// Implementors whose `evaluate` already returns geometric states (e.g. propagated trajectories)
+    /// can rely on the default implementation.
+    fn evaluate_geometric(
+        &self,
+        epoch: Epoch,
+        almanac: &Almanac,
+    ) -> Result<CartesianState, AnalysisError> {
+        self.evaluate(epoch, almanac)
+    }
 
     /// Returns the aberration correction, if set.
     fn ab_corr(&self) -> Option<Aberration>;

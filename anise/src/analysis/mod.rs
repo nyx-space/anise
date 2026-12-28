@@ -230,13 +230,17 @@ mod ut_analysis {
     use crate::analysis::report::ReportScalars;
     use crate::analysis::specs::{OrthogonalFrame, Plane};
     use crate::astro::{Aberration, Location, TerrainMask};
-    use crate::constants::celestial_objects::{EARTH, MOON, SUN};
-    use crate::constants::frames::{EME2000, IAU_EARTH_FRAME, MOON_ICRS, SUN_ICRS, VENUS_ICRS};
+    use crate::constants::celestial_objects::{EARTH, MARS_BARYCENTER, MOON, SUN};
+    use crate::constants::frames::{
+        EME2000, IAU_EARTH_FRAME, MOON_ICRS, SSB_ICRS, SUN_ICRS, VENUS_ICRS,
+    };
     use crate::ephemerides::ephemeris::Ephemeris;
     use crate::prelude::Almanac;
     use crate::structure::LocationDataSet;
+    use approx::assert_abs_diff_eq;
     use hifitime::{Duration, Epoch, TimeSeries, Unit};
     use rstest::*;
+    use std::path::PathBuf;
 
     #[fixture]
     fn almanac() -> Almanac {
@@ -1277,7 +1281,7 @@ mod ut_analysis {
         let lro_state_spec = StateSpec {
             target_id: -85,
             observer_frame: FrameSpec::Loaded(MOON_ICRS),
-            ab_corr: Aberration::LT,
+            ab_corr: Aberration::CN,
         };
 
         let start_epoch = Epoch::from_gregorian_utc_at_midnight(2024, 1, 1);
@@ -1295,10 +1299,36 @@ mod ut_analysis {
             )
             .unwrap();
 
+        let loc = almanac.location_from_id(123).unwrap();
+        let loc_frame = almanac.frame_info(loc.frame).unwrap();
+
         for (i, arc) in vis_arcs.iter().enumerate() {
             assert!(!arc.aer_data.is_empty());
             for aer in &arc.aer_data {
                 assert!(aer.obstructed_by.is_none());
+                // Earth-Moon one-way light time is ~1.2-1.4 s.
+                assert!(
+                    aer.light_time > Unit::Second * 1.1 && aer.light_time < Unit::Second * 1.5,
+                    "unexpected Earth-LRO light time: {}",
+                    aer.light_time
+                );
+                // Independent verification of the one-way Picard light-time geometry in SSB_ICRS:
+                // LRO must be evaluated at epoch_tx = aer.epoch - light_time (delaying LRO along its
+                // lunar orbit, not just the Moon center).
+                let station = Orbit::try_latlongalt(
+                    loc.latitude_deg,
+                    loc.longitude_deg,
+                    loc.height_km,
+                    aer.epoch,
+                    loc_frame,
+                )
+                .unwrap();
+                let obs_ssb = almanac.transform_to(station, SSB_ICRS, None).unwrap();
+                let lro_tx_ssb = almanac
+                    .state_of(-85, SSB_ICRS, aer.epoch - aer.light_time, None)
+                    .unwrap();
+                let expected_range_km = (lro_tx_ssb.radius_km - obs_ssb.radius_km).norm();
+                assert_abs_diff_eq!(aer.range_km, expected_range_km, epsilon = 1e-3);
             }
             println!("{}", arc.duration());
             if i > 0 {
@@ -1307,6 +1337,145 @@ mod ut_analysis {
                         < Unit::Minute * 2,
                     "all arcs should be about 1h 11min +/- 2 min"
                 )
+            }
+        }
+
+        // Expressing LRO (-85) in a different StateSpec observer frame (EME2000 vs MOON_ICRS)
+        // must produce identical visibility arcs and AER samples (proving no double-aberration
+        // and full observer-to-LRO Picard light-time).
+        let lro_eme2000 = StateSpec {
+            target_id: -85,
+            observer_frame: FrameSpec::Loaded(EME2000),
+            ab_corr: Aberration::LT,
+        };
+        let vis_arcs_eme2000 = almanac
+            .report_visibility_arcs(
+                &lro_eme2000,
+                123,
+                start_epoch,
+                end_epoch,
+                Unit::Minute * 10,
+                Some(MOON_ICRS),
+            )
+            .unwrap();
+
+        assert_eq!(vis_arcs.len(), vis_arcs_eme2000.len());
+        for (arc_moon, arc_earth) in vis_arcs.iter().zip(vis_arcs_eme2000.iter()) {
+            assert!(
+                (arc_moon.start_epoch() - arc_earth.start_epoch()).abs() < Unit::Millisecond * 20
+            );
+            assert!((arc_moon.end_epoch() - arc_earth.end_epoch()).abs() < Unit::Millisecond * 20);
+            for aer in &arc_moon.aer_data {
+                let aer_earth = almanac
+                    .azimuth_elevation_range_sez_from_location_picard(
+                        aer.epoch,
+                        |epoch_eval| {
+                            lro_eme2000
+                                .evaluate_geometric(epoch_eval, &almanac)
+                                .map_err(|e| crate::errors::AlmanacError::GenericError {
+                                    err: format!("{e}"),
+                                })
+                        },
+                        &loc,
+                        Some(MOON_ICRS),
+                        Aberration::CN,
+                    )
+                    .unwrap();
+                assert_abs_diff_eq!(aer.azimuth_deg, aer_earth.azimuth_deg, epsilon = 1e-8);
+                assert_abs_diff_eq!(aer.elevation_deg, aer_earth.elevation_deg, epsilon = 1e-8);
+                assert_abs_diff_eq!(aer.range_km, aer_earth.range_km, epsilon = 1e-6);
+                assert_abs_diff_eq!(
+                    aer.range_rate_km_s,
+                    aer_earth.range_rate_km_s,
+                    epsilon = 1e-8
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn report_visibility_arcs_picard_frame_invariant() {
+        let manifest_dir =
+            PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or(".".to_string()));
+        let almanac = Almanac::new(
+            &manifest_dir
+                .clone()
+                .join("../data/de440s.bsp")
+                .to_string_lossy(),
+        )
+        .unwrap()
+        .load(&manifest_dir.join("../data/pck08.pca").to_string_lossy())
+        .unwrap();
+
+        let ground = Location {
+            latitude_deg: 40.427_222,
+            longitude_deg: 4.250_556,
+            height_km: 0.834_939,
+            frame: IAU_EARTH_FRAME.into(),
+            terrain_mask: vec![],
+            terrain_mask_ignored: true,
+        };
+        let mut loc_data = LocationDataSet::default();
+        loc_data
+            .push(ground.clone(), Some(42), Some("Ground"))
+            .unwrap();
+        let almanac = almanac.with_location_data(loc_data);
+
+        let start = Epoch::from_gregorian_utc_at_midnight(2025, 1, 1);
+        let end = start + Unit::Day * 1;
+
+        // Expressing the same target in different StateSpec observer frames must produce
+        // identical visibility arcs and AER samples (proving no double-aberration and exact
+        // observer-to-target Picard light-time).
+        let mars_earth = StateSpec {
+            target_id: MARS_BARYCENTER,
+            observer_frame: FrameSpec::Loaded(EME2000),
+            ab_corr: Aberration::CN,
+        };
+        let mars_sun = StateSpec {
+            target_id: MARS_BARYCENTER,
+            observer_frame: FrameSpec::Loaded(SUN_ICRS),
+            ab_corr: Aberration::CN,
+        };
+
+        let arcs_earth = almanac
+            .report_visibility_arcs(&mars_earth, 42, start, end, Unit::Minute * 30, None)
+            .unwrap();
+        let arcs_sun = almanac
+            .report_visibility_arcs(&mars_sun, 42, start, end, Unit::Minute * 30, None)
+            .unwrap();
+
+        assert!(!arcs_earth.is_empty());
+        assert_eq!(arcs_earth.len(), arcs_sun.len());
+        for (a, b) in arcs_earth.iter().zip(arcs_sun.iter()) {
+            assert!((a.start_epoch() - b.start_epoch()).abs() < Unit::Millisecond * 20);
+            assert!((a.end_epoch() - b.end_epoch()).abs() < Unit::Millisecond * 20);
+            for aer_a in &a.aer_data {
+                // Mars light time in Jan 2025 is ~330 s (~0.66 AU).
+                assert!(aer_a.light_time > Unit::Minute * 4);
+                let aer_sun = almanac
+                    .azimuth_elevation_range_sez_from_location_picard(
+                        aer_a.epoch,
+                        |epoch_eval| {
+                            mars_sun
+                                .evaluate_geometric(epoch_eval, &almanac)
+                                .map_err(|e| crate::errors::AlmanacError::GenericError {
+                                    err: format!("{e}"),
+                                })
+                        },
+                        &ground,
+                        None,
+                        Aberration::CN,
+                    )
+                    .unwrap();
+                assert_abs_diff_eq!(aer_a.azimuth_deg, aer_sun.azimuth_deg, epsilon = 1e-8);
+                assert_abs_diff_eq!(aer_a.elevation_deg, aer_sun.elevation_deg, epsilon = 1e-8);
+                assert_abs_diff_eq!(aer_a.range_km, aer_sun.range_km, epsilon = 1e-6);
+                assert_abs_diff_eq!(
+                    aer_a.range_rate_km_s,
+                    aer_sun.range_rate_km_s,
+                    epsilon = 1e-8
+                );
             }
         }
     }

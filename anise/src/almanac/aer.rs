@@ -9,12 +9,15 @@
  */
 
 use crate::{
-    astro::{Aberration, AzElRange},
-    constants::SPEED_OF_LIGHT_KM_S,
+    astro::{Aberration, AzElRange, aberration::stellar_aberration},
+    constants::{SPEED_OF_LIGHT_KM_S, frames::SSB_ICRS, orientations::ICRS},
     ephemerides::{EphemerisError, EphemerisPhysicsSnafu},
     errors::{AlmanacError, EphemerisSnafu, PhysicsError},
     frames::Frame,
-    math::angles::{between_0_360, between_pm_180},
+    math::{
+        Vector3,
+        angles::{between_0_360, between_pm_180},
+    },
     prelude::Orbit,
     structure::{dataset::DataSetError, location::Location, lookuptable::LutError},
 };
@@ -22,7 +25,7 @@ use crate::{
 use super::Almanac;
 use crate::errors::AlmanacResult;
 
-use hifitime::{Duration, TimeUnits};
+use hifitime::{Duration, Epoch, TimeUnits};
 use log::warn;
 
 use snafu::ResultExt;
@@ -261,6 +264,185 @@ impl Almanac {
                             Some(location.elevation_mask_at_azimuth_deg(aer.azimuth_deg));
                     }
                     // Return the mutated aer
+                    aer
+                }),
+            Err(source) => Err(AlmanacError::Ephemeris {
+                action: "AER from location: could not build transmitter state",
+                source: Box::new(EphemerisError::EphemerisPhysics {
+                    action: "try_latlongalt_omega",
+                    source,
+                }),
+            }),
+        }
+    }
+
+    /// Computes the azimuth, elevation, range, and range-rate of a moving target (`eval_rx`)
+    /// seen from the transmitter/observer state (`tx`), using one-way Picard light-time iteration
+    /// when `ab_corr` is `Some`.
+    ///
+    /// When `ab_corr` is `None`, this evaluates `eval_rx(tx.epoch)` once and delegates directly to
+    /// [`azimuth_elevation_range_sez`](Self::azimuth_elevation_range_sez).
+    ///
+    /// # Note
+    /// `eval_rx` must return the geometric (un-aberrated) state of the target at the requested
+    /// epoch so that light-time is not applied twice.
+    pub fn azimuth_elevation_range_sez_picard<F>(
+        &self,
+        tx: Orbit,
+        eval_rx: F,
+        obstructing_body: Option<Frame>,
+        ab_corr: Option<Aberration>,
+    ) -> AlmanacResult<AzElRange>
+    where
+        F: Fn(Epoch) -> AlmanacResult<Orbit>,
+    {
+        let Some(ab_corr) = ab_corr else {
+            let rx = eval_rx(tx.epoch)?;
+            return self.azimuth_elevation_range_sez(rx, tx, obstructing_body, None);
+        };
+
+        let leg = self.solve_one_way_picard(tx, eval_rx, ab_corr, false)?;
+        let lt_sign = if ab_corr.transmit_mode { 1.0 } else { -1.0 };
+
+        let (r_obs_icrf, v_obs_icrf, r_tgt_icrf, v_tgt_icrf) = if ab_corr.transmit_mode {
+            (
+                leg.r_start_icrf_km,
+                leg.v_start_icrf_km_s,
+                leg.r_end_icrf_km,
+                leg.v_end_icrf_km_s,
+            )
+        } else {
+            (
+                leg.r_end_icrf_km,
+                leg.v_end_icrf_km_s,
+                leg.r_start_icrf_km,
+                leg.v_start_icrf_km_s,
+            )
+        };
+
+        // Check line-of-sight obstruction before stellar aberration, evaluating the obstructing
+        // body at the epoch when the photon passes it (`epoch_ob = tx.epoch + lt_sign * tau_ob`,
+        // e.g. ~1.3 s before ground reception for a lunar orbiter), and reusing line_of_sight_obstructed.
+        let mut obstructed_by = None;
+        if let Some(obstructing_body) = obstructing_body {
+            let mut epoch_ob = tx.epoch;
+            let mut r_ob_icrf = Vector3::zeros();
+            let ob_iters = if ab_corr.converged { 3 } else { 1 };
+            for _ in 0..=ob_iters {
+                r_ob_icrf = self
+                    .translate(
+                        obstructing_body.ephemeris_id,
+                        SSB_ICRS,
+                        epoch_ob,
+                        false,
+                        None,
+                    )
+                    .context(EphemerisSnafu {
+                        action: "computing obstructing body state for AER",
+                    })?
+                    .radius_km;
+                let tau_ob_s = (r_ob_icrf - r_obs_icrf).norm() / SPEED_OF_LIGHT_KM_S;
+                epoch_ob = tx.epoch + (lt_sign * tau_ob_s).seconds();
+            }
+
+            let ob_icrs = obstructing_body.with_orient(ICRS);
+            let r_tgt_ob = r_tgt_icrf - r_ob_icrf;
+            let r_obs_ob = r_obs_icrf - r_ob_icrf;
+            let obs_wrt_ob = Orbit::new(
+                r_obs_ob.x, r_obs_ob.y, r_obs_ob.z, 0.0, 0.0, 0.0, tx.epoch, ob_icrs,
+            );
+            let tgt_wrt_ob = Orbit::new(
+                r_tgt_ob.x, r_tgt_ob.y, r_tgt_ob.z, 0.0, 0.0, 0.0, tx.epoch, ob_icrs,
+            );
+            if self.line_of_sight_obstructed(obs_wrt_ob, tgt_wrt_ob, ob_icrs, None)? {
+                obstructed_by = Some(obstructing_body);
+            }
+        }
+
+        // Build the apparent SSB_ICRS state at tx.epoch (same dlt/stellar formulation as translate)
+        // and delegate rotation, SEZ projection, and az/el calculation to azimuth_elevation_range_sez.
+        let mut rho_icrf = r_tgt_icrf - r_obs_icrf;
+        let range_km = rho_icrf.norm();
+        let (apparent_vel_icrf, range_rate_km_s) = if range_km > 0.0 {
+            let inv_c_r = 1.0 / (SPEED_OF_LIGHT_KM_S * range_km);
+            let r_dot_v_rel = rho_icrf.dot(&(v_tgt_icrf - v_obs_icrf));
+            let r_dot_v_tgt = rho_icrf.dot(&v_tgt_icrf);
+            let dlt = (inv_c_r * r_dot_v_rel) / (1.0 - lt_sign * r_dot_v_tgt * inv_c_r);
+            (
+                v_tgt_icrf * (1.0 + lt_sign * dlt),
+                dlt * SPEED_OF_LIGHT_KM_S,
+            )
+        } else {
+            (v_tgt_icrf, f64::NAN)
+        };
+
+        if ab_corr.stellar && range_km > 0.0 {
+            rho_icrf = stellar_aberration(rho_icrf, v_obs_icrf, ab_corr)
+                .context(EphemerisPhysicsSnafu {
+                    action: "computing stellar aberration for AER",
+                })
+                .context(EphemerisSnafu {
+                    action: "computing AER with light time",
+                })?;
+        }
+
+        let apparent_pos_icrf = r_obs_icrf + rho_icrf;
+        let apparent_rx = Orbit::new(
+            apparent_pos_icrf.x,
+            apparent_pos_icrf.y,
+            apparent_pos_icrf.z,
+            apparent_vel_icrf.x,
+            apparent_vel_icrf.y,
+            apparent_vel_icrf.z,
+            tx.epoch,
+            SSB_ICRS,
+        );
+
+        let mut aer = self.azimuth_elevation_range_sez(apparent_rx, tx, None, None)?;
+        aer.obstructed_by = obstructed_by;
+        aer.range_km = range_km;
+        aer.range_rate_km_s = range_rate_km_s;
+        aer.light_time = leg.light_time;
+        Ok(aer)
+    }
+
+    /// Computes the azimuth, elevation, range, and range-rate of a moving target (`eval_rx`)
+    /// seen from `location` at `epoch`, using one-way Picard light-time iteration when `ab_corr`
+    /// is `Some`.
+    ///
+    /// When `ab_corr` is `None`, this delegates directly to
+    /// [`azimuth_elevation_range_sez_from_location`](Self::azimuth_elevation_range_sez_from_location).
+    pub fn azimuth_elevation_range_sez_from_location_picard<F>(
+        &self,
+        epoch: Epoch,
+        eval_rx: F,
+        location: &Location,
+        obstructing_body: Option<Frame>,
+        ab_corr: Option<Aberration>,
+    ) -> AlmanacResult<AzElRange>
+    where
+        F: Fn(Epoch) -> AlmanacResult<Orbit>,
+    {
+        let from_frame =
+            self.frame_info(location.frame)
+                .map_err(|e| AlmanacError::GenericError {
+                    err: format!("{e} when fetching {} frame data", location.frame),
+                })?;
+
+        match Orbit::try_latlongalt(
+            location.latitude_deg,
+            location.longitude_deg,
+            location.height_km,
+            epoch,
+            from_frame,
+        ) {
+            Ok(tx) => self
+                .azimuth_elevation_range_sez_picard(tx, eval_rx, obstructing_body, ab_corr)
+                .map(|mut aer| {
+                    if !location.terrain_mask_ignored {
+                        aer.mask_deg =
+                            Some(location.elevation_mask_at_azimuth_deg(aer.azimuth_deg));
+                    }
                     aer
                 }),
             Err(source) => Err(AlmanacError::Ephemeris {
@@ -787,5 +969,130 @@ mod ut_aer {
                 assert!(aer_from_id.is_obstructed(), "terrain should be in the way");
             }
         }
+    }
+
+    #[test]
+    fn aer_picard_matches_geometric_and_finite_diff_range_rate() {
+        use crate::astro::Aberration;
+        use crate::constants::celestial_objects::MARS_BARYCENTER;
+        use crate::constants::frames::MOON_ICRS;
+
+        let almanac = Almanac::new("../data/pck08.pca")
+            .unwrap()
+            .load("../data/de440s.bsp")
+            .unwrap();
+        let iau_earth = almanac.frame_info(IAU_EARTH_FRAME).unwrap();
+        let moon_frame = almanac.frame_info(MOON_ICRS).unwrap();
+
+        let epoch = Epoch::from_gregorian_utc_at_midnight(2025, 1, 1);
+        let station =
+            Orbit::try_latlongalt(40.427_222, 4.250_556, 0.834_939, epoch, iau_earth).unwrap();
+
+        // Fast lunar orbiter evaluated analytically (Keplerian) around the Moon.
+        let orbiter0 = Orbit::keplerian(1838.0, 0.01, 89.0, 30.0, 45.0, 10.0, epoch, moon_frame);
+        let eval_orbiter = |epoch_eval: Epoch| {
+            orbiter0
+                .at_epoch(epoch_eval)
+                .map_err(|e| crate::errors::AlmanacError::GenericError {
+                    err: format!("{e}"),
+                })
+        };
+
+        // 1. ab_corr = None must match azimuth_elevation_range_sez bit-for-bit.
+        let aer_geom = almanac
+            .azimuth_elevation_range_sez(orbiter0, station, Some(MOON_ICRS), None)
+            .unwrap();
+        let aer_picard_none = almanac
+            .azimuth_elevation_range_sez_picard(station, eval_orbiter, Some(MOON_ICRS), None)
+            .unwrap();
+        assert_eq!(aer_picard_none, aer_geom);
+
+        // 2. For both reception (CN) and transmit (XCN), verify range_rate_km_s matches central
+        // finite difference of light-time range d/dt(range_km).
+        let dt_s = 1.0;
+        for ab_corr in [Aberration::CN, Aberration::XCN] {
+            let aer = almanac
+                .azimuth_elevation_range_sez_picard(station, eval_orbiter, None, ab_corr)
+                .unwrap();
+
+            let station_p = Orbit::try_latlongalt(
+                40.427_222,
+                4.250_556,
+                0.834_939,
+                epoch + Unit::Second * dt_s,
+                iau_earth,
+            )
+            .unwrap();
+            let station_m = Orbit::try_latlongalt(
+                40.427_222,
+                4.250_556,
+                0.834_939,
+                epoch - Unit::Second * dt_s,
+                iau_earth,
+            )
+            .unwrap();
+
+            let aer_p = almanac
+                .azimuth_elevation_range_sez_picard(station_p, eval_orbiter, None, ab_corr)
+                .unwrap();
+            let aer_m = almanac
+                .azimuth_elevation_range_sez_picard(station_m, eval_orbiter, None, ab_corr)
+                .unwrap();
+
+            let fd_range_rate = (aer_p.range_km - aer_m.range_km) / (2.0 * dt_s);
+            assert_abs_diff_eq!(aer.range_rate_km_s, fd_range_rate, epsilon = 1e-6);
+        }
+
+        // 3. Stellar aberration (CN+S) preserves range/range-rate and shifts apparent angles.
+        let eval_mars =
+            |epoch_eval: Epoch| almanac.state_of(MARS_BARYCENTER, EARTH_ICRS, epoch_eval, None);
+        let aer_cn = almanac
+            .azimuth_elevation_range_sez_picard(station, eval_mars, None, Aberration::CN)
+            .unwrap();
+        let aer_cns = almanac
+            .azimuth_elevation_range_sez_picard(station, eval_mars, None, Aberration::CN_S)
+            .unwrap();
+        assert_abs_diff_eq!(aer_cn.range_km, aer_cns.range_km, epsilon = 1e-12);
+        assert_abs_diff_eq!(
+            aer_cn.range_rate_km_s,
+            aer_cns.range_rate_km_s,
+            epsilon = 1e-12
+        );
+        let angular_shift_deg = ((aer_cn.azimuth_deg - aer_cns.azimuth_deg).powi(2)
+            + (aer_cn.elevation_deg - aer_cns.elevation_deg).powi(2))
+        .sqrt();
+        assert!(
+            angular_shift_deg > 1e-4 && angular_shift_deg < 0.05,
+            "expected stellar aberration shift ~arcseconds, got {angular_shift_deg} deg"
+        );
+
+        // 4. Obstructing body check with Picard light-time: target placed behind the Moon along
+        // the Earth-Moon line must be reported as obstructed by MOON_ICRS.
+        let moon_wrt_earth = almanac
+            .state_of(MOON_ICRS.ephemeris_id, EARTH_ICRS, epoch, None)
+            .unwrap();
+        let behind_moon_dir = moon_wrt_earth.radius_km.normalize();
+        let behind_moon_km = behind_moon_dir * 3000.0;
+        let eval_behind_moon = |epoch_eval: Epoch| {
+            Ok(Orbit::new(
+                behind_moon_km.x,
+                behind_moon_km.y,
+                behind_moon_km.z,
+                0.0,
+                0.0,
+                0.0,
+                epoch_eval,
+                moon_frame,
+            ))
+        };
+        let aer_occ = almanac
+            .azimuth_elevation_range_sez_picard(
+                station,
+                eval_behind_moon,
+                Some(MOON_ICRS),
+                Aberration::CN,
+            )
+            .unwrap();
+        assert_eq!(aer_occ.obstructed_by, Some(MOON_ICRS));
     }
 }
