@@ -3,8 +3,8 @@ extern crate pretty_env_logger as pel;
 use anise::astro::orbit::ECC_EPSILON;
 use anise::constants::frames::{EARTH_ICRS, EARTH_J2000, MOON_ICRS};
 use anise::errors::PhysicsError;
-use anise::math::{Vector3, Vector6};
 use anise::math::angles::{between_0_360, between_pm_180};
+use anise::math::{Vector3, Vector6};
 use anise::prelude::*;
 use anise::time::{Epoch, TimeSeries, Unit};
 use anise::{f64_eq, f64_eq_tol};
@@ -798,19 +798,19 @@ fn verif_orbit_at_epoch_with_low_eccentricity(almanac: Almanac) {
     let epoch = Epoch::from_gregorian_utc_hms(2026, 8, 26, 12, 0, 0);
 
     let orbit_initial_eme2000 = Orbit::try_keplerian(
-        26_560.0,  // sma_km
-        0.02,      // ecc
-        55.0,      // inc_deg
-        120.0,     // raan_deg
-        0.0,       // aop_deg
-        240.0,     // ta_deg
-        epoch,
-        eme2000,
-    ).unwrap();
+        26_560.0, // sma_km
+        0.02,     // ecc
+        55.0,     // inc_deg
+        120.0,    // raan_deg
+        0.0,      // aop_deg
+        240.0,    // ta_deg
+        epoch, eme2000,
+    )
+    .unwrap();
 
-    let orbit_later_eme2000 = orbit_initial_eme2000.at_epoch(
-        epoch + 1 * Unit::Day + 6 * Unit::Hour
-    ).unwrap();
+    let orbit_later_eme2000 = orbit_initial_eme2000
+        .at_epoch(epoch + 1 * Unit::Day + 6 * Unit::Hour)
+        .unwrap();
 
     // regression on issue #821
     f64_eq_tol!(
@@ -856,25 +856,24 @@ fn verif_orbit_at_epoch_equatorial_circular(almanac: Almanac) {
     let v_geo_km_s = (eme2000.mu_km3_s2().unwrap() / r_geo_km).sqrt();
 
     let orbit_initial_eme2000 = Orbit::new(
-        r_geo_km,    // x_km
-        0.0,         // y_km
-        0.0,         // z_km
-        0.0,         // vx_km_s
-        v_geo_km_s,  // vy_km_s
-        0.0,         // vz_km_s
-        epoch,
-        eme2000,
+        r_geo_km,   // x_km
+        0.0,        // y_km
+        0.0,        // z_km
+        0.0,        // vx_km_s
+        v_geo_km_s, // vy_km_s
+        0.0,        // vz_km_s
+        epoch, eme2000,
     );
 
-    let orbit_later_eme2000 = orbit_initial_eme2000.at_epoch(
-        epoch + orbit_initial_eme2000.period().unwrap()
-    ).unwrap();
+    let orbit_later_eme2000 = orbit_initial_eme2000
+        .at_epoch(epoch + orbit_initial_eme2000.period().unwrap())
+        .unwrap();
 
     // Should come back to the original position and velocity after 1 period
     f64_eq_tol!(
         (orbit_later_eme2000.radius_km - orbit_initial_eme2000.radius_km).norm(),
         0.0,
-        1e-3,  // 1 m tolerance
+        1e-3, // 1 m tolerance
         "Position drifted"
     );
     f64_eq_tol!(
@@ -893,25 +892,25 @@ fn verif_orbit_at_epoch_polar_eccentric(almanac: Almanac) {
     let epoch = Epoch::from_gregorian_utc_hms(2026, 8, 26, 12, 0, 0);
 
     let orbit_initial_eme2000 = Orbit::try_keplerian(
-        12_000.0,  // sma_km
-        0.3,       // ecc
-        90.0,      // inc_deg
-        45.0,      // raan_deg
-        30.0,      // aop_deg
-        75.0,      // ta_deg
-        epoch,
-        eme2000,
-    ).unwrap();
+        12_000.0, // sma_km
+        0.3,      // ecc
+        90.0,     // inc_deg
+        45.0,     // raan_deg
+        30.0,     // aop_deg
+        75.0,     // ta_deg
+        epoch, eme2000,
+    )
+    .unwrap();
 
-    let orbit_later_eme2000 = orbit_initial_eme2000.at_epoch(
-        epoch + orbit_initial_eme2000.period().unwrap()
-    ).unwrap();
+    let orbit_later_eme2000 = orbit_initial_eme2000
+        .at_epoch(epoch + orbit_initial_eme2000.period().unwrap())
+        .unwrap();
 
     // Should come back to the original position and velocity after 1 period
     f64_eq_tol!(
         (orbit_later_eme2000.radius_km - orbit_initial_eme2000.radius_km).norm(),
         0.0,
-        1e-3,  // 1 m tolerance
+        1e-3, // 1 m tolerance
         "Position drifted"
     );
     f64_eq_tol!(
@@ -938,9 +937,9 @@ fn verif_modified_equinoctial_elements_roundtrip(almanac: Almanac) {
     let eoe_before = Vector6::new(p_km, f, g, h, k, true_lon_deg);
 
     // EOEs will be converted to cartesian state
-    let orbit = Orbit::try_from_modified_equinoctial(
-        p_km, f, g, h, k, true_lon_deg, epoch, eme2000,
-    ).unwrap();
+    let orbit =
+        Orbit::try_from_modified_equinoctial(p_km, f, g, h, k, true_lon_deg, epoch, eme2000)
+            .unwrap();
 
     // Convert cartesian state back to EOE
     let eoe_after = Vector6::from_row_slice(&orbit.modified_equinoctial_elements().unwrap());

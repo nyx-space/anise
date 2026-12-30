@@ -22,15 +22,15 @@ fn verif_modified_equinoctial_to_mean_motion(almanac: Almanac) {
     let epoch = Epoch::from_gregorian_utc_hms(2026, 8, 26, 12, 0, 0);
 
     let orbit = Orbit::try_keplerian(
-        8_000.0,  // sma_km
-        0.1,      // ecc
-        45.0,     // inc_deg
-        60.0,     // raan_deg
-        30.0,     // aop_deg
-        120.0,    // ta_deg
-        epoch,
-        eme2000,
-    ).unwrap();
+        8_000.0, // sma_km
+        0.1,     // ecc
+        45.0,    // inc_deg
+        60.0,    // raan_deg
+        30.0,    // aop_deg
+        120.0,   // ta_deg
+        epoch, eme2000,
+    )
+    .unwrap();
 
     let expected_mean_motion_rad_s = orbit.mean_motion_deg_s().unwrap().to_radians();
 
