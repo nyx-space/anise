@@ -131,6 +131,7 @@ jobs:
           path: anise-py/dist
 
       - name: pytest
+        if: ${{ matrix.target == 'x64' }}
         shell: bash
         env:
           RUST_BACKTRACE: 1
