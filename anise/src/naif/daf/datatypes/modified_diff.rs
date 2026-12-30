@@ -76,17 +76,19 @@ impl<'a> NAIFDataSet<'a> for ModifiedDiffType1<'a> {
             }
         );
         let idx = num_records * MD1_RCRD_LEN;
+        // Unlike Type 21, only the number of records follows the epoch directory. The directory
+        // holds every 100th epoch, so it is empty with fewer than 100 records.
         ensure!(
-            idx + num_records <= slice.len() - 2,
+            idx + num_records < slice.len(),
             InaccessibleBytesSnafu {
                 start: 0_usize,
-                end: idx + num_records + 2,
+                end: idx + num_records + 1,
                 size: slice.len(),
             }
         );
         let record_data = &slice[..idx];
         let epoch_data = &slice[idx..idx + num_records];
-        let epoch_registry = &slice[idx + num_records..slice.len() - 2];
+        let epoch_registry = &slice[idx + num_records..slice.len() - 1];
 
         Ok(Self {
             num_records,
@@ -573,9 +575,9 @@ mod ut_spk1 {
         use crate::naif::daf::NAIFDataSet;
         use crate::naif::spk::summary::SPKSummaryRecord;
 
-        // One record (71 doubles) + one epoch + two trailing metadata doubles.
+        // One record (71 doubles) + one epoch + num_records.
         let build = |kqmax1: f64, kq0: f64| {
-            let mut slice = [0.0_f64; 74];
+            let mut slice = [0.0_f64; 73];
             // Avoid division by zero on the interpolation nodes (slice[1..16]).
             for n in slice.iter_mut().take(16).skip(1) {
                 *n = 1.0;
@@ -585,7 +587,7 @@ mod ut_spk1 {
             slice[69] = 1.0;
             slice[70] = 1.0;
             slice[71] = 0.0; // single epoch at 0 ET seconds
-            slice[73] = 1.0; // num_records
+            slice[72] = 1.0; // num_records
             slice
         };
 
@@ -614,10 +616,10 @@ mod ut_spk1 {
         use crate::naif::daf::NAIFDataSet;
         use crate::naif::spk::summary::SPKSummaryRecord;
 
-        // One record (71 doubles) + one epoch + two trailing metadata doubles.
+        // One record (71 doubles) + one epoch + num_records.
         // kqmax1 = 3 means the recurrence divides by the first node (slice[1]).
         let build = |node0: f64| {
-            let mut slice = [0.0_f64; 74];
+            let mut slice = [0.0_f64; 73];
             for n in slice.iter_mut().take(16).skip(1) {
                 *n = 1.0;
             }
@@ -627,7 +629,7 @@ mod ut_spk1 {
             slice[69] = 1.0; // kq[1]
             slice[70] = 1.0; // kq[2]
             slice[71] = 0.0; // single epoch at 0 ET seconds
-            slice[73] = 1.0; // num_records
+            slice[72] = 1.0; // num_records
             slice
         };
 
