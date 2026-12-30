@@ -144,6 +144,12 @@ pub(crate) fn modified_equinoctial_to_cartesian(
 
     let (sin_l, cos_l) = true_lon_deg.to_radians().sin_cos();
     let w = 1.0 + f * cos_l + g * sin_l;
+    ensure!(
+        w > f64::EPSILON,
+        RadiusSnafu {
+            action: "conic denominator (1 + f*cos(L) + g*sin(L)) must be positive"
+        }
+    );
     let r_mag_km = p_km / w;
 
     // Bates, Mueller, and White - Fundamentals of Astrodynamics 2.5-4 pg73
