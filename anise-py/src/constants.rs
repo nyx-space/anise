@@ -8,6 +8,7 @@
  * Documentation: https://nyxspace.com/
  */
 
+use anise::constants::ARCSEC_TO_RAD;
 use anise::constants::SPEED_OF_LIGHT_KM_S;
 use anise::constants::celestial_objects::*;
 use anise::constants::orientations::*;
@@ -93,6 +94,8 @@ impl Frames {
     #[classattr]
     const EARTH_ITRF93: Frame = EARTH_ITRF93;
     #[classattr]
+    const EARTH_ITRF20: Frame = EARTH_ITRF20;
+    #[classattr]
     const EARTH_MOD_FRAME: Frame = EARTH_MOD_FRAME;
     #[classattr]
     const EARTH_TOD_FRAME: Frame = EARTH_TOD_FRAME;
@@ -122,6 +125,8 @@ impl Frames {
     const MOON_TOD_FRAME: Frame = MOON_TOD_FRAME;
     #[classattr]
     const IAU_MOON_FRAME: Frame = IAU_MOON_FRAME;
+    #[classattr]
+    const MOON_INERTIAL_FRAME: Frame = MOON_INERTIAL_FRAME;
     #[classattr]
     const IAU_MARS_FRAME: Frame = IAU_MARS_FRAME;
     #[classattr]
@@ -205,6 +210,8 @@ impl Orientations {
     #[classattr]
     const ITRF93: i32 = ITRF93;
     #[classattr]
+    const ITRF20: i32 = ITRF20;
+    #[classattr]
     const IAU_MARS: i32 = IAU_MARS;
     #[classattr]
     const IAU_JUPITER: i32 = IAU_JUPITER;
@@ -274,14 +281,17 @@ impl UsualConstants {
     /// Mean angular velocity of the Moon in deg/s, computed from hifitime:
     /// ```py
     /// >>> moon_period = Unit.Day*27+Unit.Hour*7+Unit.Minute*43+Unit.Second*12
-    /// >>> tau/moon_period.to_seconds()
-    /// 2.661698975163682e-06
+    /// >>> 360/moon_period.to_seconds()
+    /// 0.0001525041176111755
     /// ```
     /// Source: https://www.britannica.com/science/month#ref225844 via https://en.wikipedia.org/w/index.php?title=Lunar_day&oldid=1180701337
     const MEAN_MOON_ANGULAR_VELOCITY_DEG_S: f64 = MEAN_MOON_ANGULAR_VELOCITY_DEG_S;
     #[classattr]
     /// Speed of light in kilometers per second (km/s)
     const SPEED_OF_LIGHT_KM_S: f64 = SPEED_OF_LIGHT_KM_S;
+    #[classattr]
+    /// Arcseconds to radians conversion factor (SOFA DAS2R).
+    const ARCSEC_TO_RAD: f64 = ARCSEC_TO_RAD;
 }
 
 #[pymodule]

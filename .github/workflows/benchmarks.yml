@@ -26,6 +26,7 @@ jobs:
           wget -O data/pck08.pca http://public-data.nyxspace.com/anise/v0.5/pck08.pca
           wget -O data/gmat-hermite.bsp http://public-data.nyxspace.com/anise/ci/gmat-hermite.bsp
           wget -O data/gmat-hermite-big-endian.bsp http://public-data.nyxspace.com/anise/ci/gmat-hermite-big-endian.bsp
+          wget -O data/gmat-lagrange.bsp http://public-data.nyxspace.com/anise/ci/gmat-lagrange.bsp
           wget -O data/variable-seg-size-hermite.bsp http://public-data.nyxspace.com/anise/ci/variable-seg-size-hermite.bsp
           wget -O data/earth_latest_high_prec.bpc http://public-data.nyxspace.com/anise/ci/earth_latest_high_prec-2023-09-08.bpc
           wget -O data/lro.bsp http://public-data.nyxspace.com/nyx/examples/lrorg_2023349_2024075_v01_LE.bsp
@@ -49,16 +50,55 @@ jobs:
 
 
       - name: Bench JPL Ephemerides
-        run: cargo bench --bench "*_jpl_ephemerides" --workspace --exclude anise-py
+        run: |
+          set -o pipefail
+          cargo bench --bench "*_jpl_ephemerides" --workspace --exclude anise-py | tee -a bench_output.txt
       
-      - name: Bench Spacecraft (Hermite type 13)
-        run: cargo bench --bench "*_spacecraft_ephemeris" --workspace --exclude anise-py
+      - name: Bench Spacecraft (Hermite type 13 & Lagrange type 9)
+        run: |
+          set -o pipefail
+          cargo bench --bench "*_spacecraft_ephemeris" --workspace --exclude anise-py | tee -a bench_output.txt
       
       - name: Bench Binary planetary constants
-        run: cargo bench --bench "crit_bpc_rotation" --workspace --exclude anise-py
+        run: |
+          set -o pipefail
+          cargo bench --bench "crit_bpc_rotation" --workspace --exclude anise-py | tee -a bench_output.txt
       
       - name: Bench planetary constants ANISE file
-        run: cargo bench --bench "crit_planetary_data" --workspace --exclude anise-py
+        run: |
+          set -o pipefail
+          cargo bench --bench "crit_planetary_data" --workspace --exclude anise-py | tee -a bench_output.txt
+
+      - name: Write benchmark summary
+        if: always()
+        run: |
+          [ -f bench_output.txt ] || exit 0
+          awk '
+            BEGIN {
+              print "## Criterion Benchmark Results"
+              print ""
+              print "| Benchmark | Time (low / median / high) |"
+              print "|---|---|"
+            }
+            {
+              gsub(/\033\[[0-9;]*m/, "")
+              sub(/\r$/, "")
+              sub(/^.*\r/, "")
+              if ($0 ~ /time:[[:space:]]+\[/) {
+                line = $0
+                sub(/[[:space:]]*time:[[:space:]]+\[.*/, "", line)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+                name = (line != "") ? line : prev
+                t = $0
+                sub(/^.*time:[[:space:]]+/, "", t)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+                printf "| %s | `%s` |\n", name, t
+              } else if ($0 !~ /^[[:space:]]*$/) {
+                prev = $0
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", prev)
+              }
+            }
+          ' bench_output.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save benchmark artifacts
         uses: actions/upload-artifact@v4

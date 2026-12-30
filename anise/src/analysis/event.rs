@@ -8,10 +8,11 @@
  * Documentation: https://nyxspace.com/
  */
 
-use super::{OrbitalElement, ScalarExpr};
+use super::{OrbitalElement, ScalarExpr, specs::StateSpecTrait};
 use crate::{
     analysis::AnalysisError,
     astro::{Aberration, AzElRange, Location},
+    errors::AlmanacError,
     prelude::{Almanac, Frame, Orbit},
 };
 use hifitime::{Duration, Epoch, Unit};
@@ -34,9 +35,14 @@ use pyo3::types::PyType;
 #[cfg_attr(feature = "python", pyo3(module = "anise.analysis"))]
 #[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Condition {
+    /// :type _0: float
     Equals(f64),
+    /// :type _0: float
+    /// :type _1: float
     Between(f64, f64),
+    /// :type _0: float
     LessThan(f64),
+    /// :type _0: float
     GreaterThan(f64),
     Minimum(),
     Maximum(),
@@ -160,13 +166,106 @@ impl Event {
     /// :type almanac: Almanac
     /// :rtype: float
     pub fn eval(&self, orbit: Orbit, almanac: &Almanac) -> Result<f64, AnalysisError> {
-        let mut current_val = self.scalar.evaluate(orbit, self.ab_corr, almanac)?;
+        let current_val = self.scalar.evaluate(orbit, self.ab_corr, almanac)?;
+        self.eval_condition(current_val, Some(orbit), almanac)
+    }
 
+    /// Pretty print the evaluation of this event for the provided Orbit and Almanac
+    ///
+    /// :type orbit: Orbit
+    /// :type almanac: Almanac
+    /// :rtype: str
+    pub fn eval_string(&self, orbit: Orbit, almanac: &Almanac) -> Result<String, AnalysisError> {
+        let val = match self.condition {
+            Condition::Equals(_) | Condition::GreaterThan(_) | Condition::LessThan(_) => {
+                self.eval(orbit, almanac)?
+            }
+            _ => self.scalar.evaluate(orbit, self.ab_corr, almanac)?,
+        };
+        Ok(self.format_eval(orbit.epoch, val))
+    }
+}
+
+impl Event {
+    /// Evaluates this event at `epoch` using `state_spec`, applying one-way Picard light-time
+    /// iteration for location-based scalars when `self.ab_corr` is `Some`.
+    pub(crate) fn eval_spec<S: StateSpecTrait>(
+        &self,
+        state_spec: &S,
+        epoch: Epoch,
+        almanac: &Almanac,
+    ) -> Result<f64, AnalysisError> {
+        if let Some(ab_corr) = self.ab_corr
+            && let Some((location_id, obstructing_body)) = match self.scalar {
+                ScalarExpr::AzimuthFromLocation {
+                    location_id,
+                    obstructing_body,
+                }
+                | ScalarExpr::ElevationFromLocation {
+                    location_id,
+                    obstructing_body,
+                }
+                | ScalarExpr::RangeFromLocation {
+                    location_id,
+                    obstructing_body,
+                }
+                | ScalarExpr::RangeRateFromLocation {
+                    location_id,
+                    obstructing_body,
+                }
+                | ScalarExpr::LightTimeFromLocation {
+                    location_id,
+                    obstructing_body,
+                } => Some((location_id, obstructing_body)),
+                _ => None,
+            }
+        {
+            let location = almanac.location_from_id(location_id).map_err(|source| {
+                AnalysisError::GenericAnalysisError {
+                    err: format!("{source}"),
+                }
+            })?;
+            let aer = almanac
+                .azimuth_elevation_range_sez_from_location_picard(
+                    epoch,
+                    |epoch_eval| {
+                        state_spec
+                            .evaluate_geometric(epoch_eval, almanac)
+                            .map_err(|e| AlmanacError::GenericError {
+                                err: format!("{e}"),
+                            })
+                    },
+                    &location,
+                    obstructing_body,
+                    Some(ab_corr),
+                )
+                .map_err(|source| AnalysisError::GenericAnalysisError {
+                    err: format!("computing AER at {epoch}: {source}"),
+                })?;
+            let current_val = match self.scalar {
+                ScalarExpr::AzimuthFromLocation { .. } => aer.azimuth_deg,
+                ScalarExpr::ElevationFromLocation { .. } => aer.elevation_above_mask_deg(),
+                ScalarExpr::RangeFromLocation { .. } => aer.range_km,
+                ScalarExpr::RangeRateFromLocation { .. } => aer.range_rate_km_s,
+                ScalarExpr::LightTimeFromLocation { .. } => aer.light_time.to_seconds(),
+                _ => unreachable!(),
+            };
+            self.eval_condition(current_val, None, almanac)
+        } else {
+            let orbit = state_spec.evaluate(epoch, almanac)?;
+            self.eval(orbit, almanac)
+        }
+    }
+
+    fn eval_condition(
+        &self,
+        mut current_val: f64,
+        orbit: Option<Orbit>,
+        almanac: &Almanac,
+    ) -> Result<f64, AnalysisError> {
         // Special handling for angular values when we need to find a root.
         if let Condition::Equals(mut desired_val) = self.condition {
-            let use_trig = self.scalar.is_angle()
-                || self.scalar.is_local_time()
-                || matches!(self.scalar, ScalarExpr::Modulo { .. });
+            let use_trig = self.scalar.is_periodic();
 
             if use_trig {
                 // Scale to be akin to a full circle.
@@ -174,7 +273,13 @@ impl Event {
                     current_val *= 360.0 / 24.0;
                     desired_val *= 360.0 / 24.0;
                 } else if let ScalarExpr::Modulo { v: _, ref m } = self.scalar {
-                    let modmax = m.evaluate(orbit, self.ab_corr, almanac)?;
+                    let modmax = m.evaluate(
+                        orbit.ok_or_else(|| AnalysisError::GenericAnalysisError {
+                            err: "must provide an orbit to Modulo".to_string(),
+                        })?,
+                        self.ab_corr,
+                        almanac,
+                    )?;
                     if modmax >= 1e-12 {
                         current_val *= 360.0 / modmax;
                         desired_val *= 360.0 / modmax;
@@ -219,40 +324,28 @@ impl Event {
         }
     }
 
-    /// Pretty print the evaluation of this event for the provided Orbit and Almanac
-    ///
-    /// :type orbit: Orbit
-    /// :type almanac: Almanac
-    /// :rtype: str
-    pub fn eval_string(&self, orbit: Orbit, almanac: &Almanac) -> Result<String, AnalysisError> {
+    pub(crate) fn format_eval(&self, epoch: Epoch, value: f64) -> String {
         if let Condition::Equals(desired_val) = self.condition {
-            let val = self.eval(orbit, almanac)?;
             if desired_val.abs() > 1e3 {
-                Ok(format!(
-                    "|{} - {desired_val:e}| = {val:e} on {}",
-                    self.scalar, orbit.epoch
-                ))
+                format!("|{} - {desired_val:e}| = {value:e} on {epoch}", self.scalar)
             } else if desired_val.abs() > 1e-2 {
-                Ok(format!(
-                    "|{} - {desired_val:.3}| = {val:.3} on {}",
-                    self.scalar, orbit.epoch
-                ))
+                format!(
+                    "|{} - {desired_val:.3}| = {value:.3} on {epoch}",
+                    self.scalar
+                )
             } else {
-                Ok(format!("|{}| = {val:.3} on {}", self.scalar, orbit.epoch))
+                format!("|{}| = {value:.3} on {epoch}", self.scalar)
             }
         } else {
-            let current_val = self.scalar.evaluate(orbit, self.ab_corr, almanac)?;
-            // For other conditions, just show the current value of the scalar.
+            let current_val = match self.condition {
+                Condition::GreaterThan(v) => value + v,
+                Condition::LessThan(v) => v - value,
+                _ => value,
+            };
             if current_val.abs() > 1e3 || (current_val.abs() < 1e-2 && current_val != 0.0) {
-                Ok(format!(
-                    "{} = {current_val:e} on {}",
-                    self.scalar, orbit.epoch
-                ))
+                format!("{} = {current_val:e} on {epoch}", self.scalar)
             } else {
-                Ok(format!(
-                    "{} = {current_val:.3} on {}",
-                    self.scalar, orbit.epoch
-                ))
+                format!("{} = {current_val:.3} on {epoch}", self.scalar)
             }
         }
     }
@@ -328,6 +421,7 @@ impl Event {
     ///
     /// :type location_id: int
     /// :type obstructing_body: Frame, optional
+    /// :type ab_corr: Aberration, optional
     /// :rtype: Event
     #[classmethod]
     #[pyo3(name = "visible_from_location_id", signature=(location_id, obstructing_body=None,ab_corr=None))]
@@ -377,7 +471,7 @@ impl Event {
     fn epoch_precision(&self) -> Duration {
         self.epoch_precision
     }
-    /// :rtype: Aberration
+    /// :rtype: Aberration | None
     #[getter]
     fn ab_corr(&self) -> Option<Aberration> {
         self.ab_corr
@@ -503,10 +597,10 @@ pub struct EventDetails {
     /// :rtype: float
     pub value: f64,
     /// Numertical evaluation of the event condition one epoch step before the found event (used to compute the rising/falling edge).
-    /// :rtype: float
+    /// :rtype: float | None
     pub prev_value: Option<f64>,
     /// Numertical evaluation of the event condition one epoch step after the found event (used to compute the rising/falling edge).
-    /// :rtype: float
+    /// :rtype: float | None
     pub next_value: Option<f64>,
     /// Precision of the epoch for this value
     /// :rtype: Duration
@@ -519,35 +613,16 @@ pub struct EventDetails {
 impl EventDetails {
     /// Generates detailed information about an event at a specific epoch in a trajectory.
     ///
-    /// This takes an `Epoch` as an input and returns a `Result<Self, EventError>`.
-    /// It is designed to determine the state of a trajectory at a given epoch, evaluate the specific event at that state, and ascertain the nature of the event (rising, falling, or unclear).
-    /// The initialization intelligently determines the edge type of the event by comparing the event's value at the current, previous, and next epochs.
-    /// It ensures robust event characterization in trajectories.
-    ///
-    /// # Returns
-    /// - `Ok(EventDetails<S>)` if the state at the given epoch can be determined and the event details are successfully evaluated.
-    /// - `Err(EventError)` if there is an error in retrieving the state at the specified epoch.
-    ///
+    /// Classifies the edge type (rising, falling, local extremum, or unclear) by comparing the
+    /// event's evaluation at the current epoch with the optional evaluations one epoch step before
+    /// and after it.
     pub fn new(
         state: Orbit,
         value: f64,
         event: &Event,
-        prev_state: Option<Orbit>,
-        next_state: Option<Orbit>,
-        almanac: &Almanac,
-    ) -> Result<Self, AnalysisError> {
-        let prev_value = if let Some(state) = prev_state {
-            Some(event.eval(state, almanac)?)
-        } else {
-            None
-        };
-
-        let next_value = if let Some(state) = next_state {
-            Some(event.eval(state, almanac)?)
-        } else {
-            None
-        };
-
+        prev_value: Option<f64>,
+        next_value: Option<f64>,
+    ) -> Self {
         let edge = if let Some(prev_value) = prev_value {
             if let Some(next_value) = next_value {
                 if prev_value > value {
@@ -584,15 +659,15 @@ impl EventDetails {
             EventEdge::Unclear
         };
 
-        Ok(EventDetails {
+        EventDetails {
             edge,
             orbit: state,
             value,
             prev_value,
             next_value,
             pm_duration: event.epoch_precision,
-            repr: event.eval_string(state, almanac)?,
-        })
+            repr: event.format_eval(state.epoch, value),
+        }
     }
 }
 
@@ -721,7 +796,7 @@ pub struct VisibilityArc {
     /// :rtype: Location
     pub location: Location,
     /// Azimuth, Elevation, Range, Range-rate
-    /// :rtype: list
+    /// :rtype: list[AzElRange]
     pub aer_data: Vec<AzElRange>,
     /// :rtype: Duration
     pub sample_rate: Duration,

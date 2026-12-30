@@ -1,7 +1,7 @@
 extern crate pretty_env_logger;
 use std::collections::HashSet;
 use std::env::{set_var, var};
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use anise::math::interpolation::InterpolationError;
@@ -10,14 +10,17 @@ use anise::naif::daf::{DAF, DafDataType, NAIFDataSet};
 use anise::naif::pck::BPCSummaryRecord;
 use anise::naif::pretty_print::NAIFPrettyPrint;
 use anise::naif::spk::summary::SPKSummaryRecord;
-use bytes::BytesMut;
+use bytes::Bytes;
 use clap::Parser;
 use log::info;
 use snafu::prelude::*;
 use zerocopy::FromBytes;
 
-use anise::file2heap;
-use anise::naif::daf::{DAFError, FileRecord, NAIFRecord, file_record::FileRecordError};
+use anise::errors::InputOutputError;
+use anise::naif::Endian;
+use anise::naif::daf::{
+    DAFError, FileRecord, NAIFRecord, convert_daf_endianness, file_record::FileRecordError,
+};
 use anise::naif::kpl::parser::{convert_fk, convert_tpc};
 use anise::prelude::*;
 use anise::structure::dataset::{DataSetError, DataSetType};
@@ -27,7 +30,7 @@ use anise::structure::{
 };
 
 mod args;
-use args::{Actions, CliArgs};
+use args::{Actions, ByteOrder, CliArgs};
 
 const LOG_VAR: &str = "ANISE_LOG";
 
@@ -77,12 +80,35 @@ fn main() -> Result<(), CliErrors> {
 
     let cli = CliArgs::parse();
     match cli.action {
+        Actions::ConvertDaf {
+            input,
+            output,
+            endianness,
+        } => {
+            let bytes = std::fs::read(input).context(FileNotFoundSnafu)?;
+            let target = match endianness {
+                ByteOrder::Little => Endian::Little,
+                ByteOrder::Big => Endian::Big,
+            };
+            let converted = convert_daf_endianness(&bytes, target).context(CliDAFSnafu)?;
+            // Validate/convert before creating output; refuse overwriting the source
+            // or any existing file even when the caller gives the same path twice.
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(output)
+                .context(FilePersistSnafu)?;
+            file.write_all(&converted).context(FilePersistSnafu)?;
+            Ok(())
+        }
         Actions::Check {
             file,
             crc32_checksum,
         } => {
             let path_str = file.clone();
-            let bytes = file2heap!(file).context(AniseSnafu)?;
+            let bytes = Bytes::from(std::fs::read(file).map_err(|e| CliErrors::AniseError {
+                source: InputOutputError::IOError { kind: e.kind() },
+            })?);
             // Try to load this as a dataset by first trying to load the metadata
             if let Ok(metadata) = Metadata::decode_header(&bytes) {
                 // Now, we can load this depending on the kind of data that it is
@@ -209,8 +235,10 @@ fn main() -> Result<(), CliErrors> {
     }
 }
 
-fn read_and_record(path_str: PathBuf) -> Result<(bytes::BytesMut, FileRecord), CliErrors> {
-    let bytes = file2heap!(path_str).context(AniseSnafu)?;
+fn read_and_record(path_str: PathBuf) -> Result<(Bytes, FileRecord), CliErrors> {
+    let bytes = std::fs::read(path_str).map_err(|e| CliErrors::AniseError {
+        source: InputOutputError::IOError { kind: e.kind() },
+    })?;
     // Load the header only
     let file_record_bytes =
         bytes
@@ -223,10 +251,10 @@ fn read_and_record(path_str: PathBuf) -> Result<(bytes::BytesMut, FileRecord), C
             })?;
     let file_record =
         FileRecord::read_from_bytes(file_record_bytes).expect("cannot read bytes that exist");
-    Ok((bytes, file_record))
+    Ok((bytes.into(), file_record))
 }
 
-fn inspect<R>(path_str: PathBuf, bytes: BytesMut) -> Result<(), CliErrors>
+fn inspect<R>(path_str: PathBuf, bytes: Bytes) -> Result<(), CliErrors>
 where
     R: NAIFSummaryRecord,
     DAF<R>: NAIFPrettyPrint,
@@ -246,13 +274,13 @@ where
 
 fn rm_daf_by_id<R>(
     args::RmById { input, output, id }: args::RmById,
-    bytes: BytesMut,
+    bytes: Bytes,
 ) -> Result<(), CliErrors>
 where
     R: NAIFSummaryRecord,
 {
     info!("Loading {input:?} as DAF/PCK");
-    let fmt = DAF::<R>::parse(bytes).context(CliDAFSnafu)?;
+    let fmt = DAF::<R>::parse(bytes).context(CliDAFSnafu)?.to_mutable();
 
     let mut ids = HashSet::new();
     for summary in fmt.data_summaries(None).context(CliDAFSnafu)? {
@@ -280,13 +308,13 @@ fn truncate_daf_by_id<R>(
         start,
         end,
     }: args::TruncateById,
-    bytes: BytesMut,
+    bytes: Bytes,
 ) -> Result<(), CliErrors>
 where
     R: NAIFSummaryRecord,
 {
     info!("Loading {input:?} as DAF/PCK");
-    let fmt = DAF::<R>::parse(bytes).context(CliDAFSnafu)?;
+    let fmt = DAF::<R>::parse(bytes).context(CliDAFSnafu)?.to_mutable();
 
     let mut ids = HashSet::new();
     for summary in fmt.data_summaries(None).context(CliDAFSnafu)? {

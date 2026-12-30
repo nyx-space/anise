@@ -11,17 +11,17 @@
 use crate::{
     almanac::Almanac,
     analysis::{
-        AlmanacVisibilitySnafu, AnalysisResult,
+        AnalysisResult,
         event::{EventEdge, VisibilityArc},
         event_ops::find_arc_intersections,
         utils::{adaptive_step_scanner, brent_solver},
     },
     astro::AzElRange,
+    errors::AlmanacError,
     frames::Frame,
 };
 use hifitime::{Duration, Epoch, TimeSeries};
 use rayon::prelude::*;
-use snafu::ResultExt;
 
 use super::{AnalysisError, StateSpecTrait};
 use crate::analysis::event::{Condition, Event, EventArc, EventDetails};
@@ -64,8 +64,7 @@ impl Almanac {
         match event.condition {
             Condition::Equals(_val) => {
                 let f_eval = |epoch: Epoch| -> Result<f64, AnalysisError> {
-                    let state = state_spec.evaluate(epoch, self)?;
-                    event.eval(state, self)
+                    event.eval_spec(state_spec, epoch, self)
                 };
 
                 // Find the zero crossings of the event itself
@@ -78,18 +77,18 @@ impl Almanac {
                     })
                     .filter_map(|brent_rslt| brent_rslt.ok())
                     .map(|epoch: Epoch| -> AnalysisResult<EventDetails> {
-                        // Note that we don't call f_eval because it recomputes the state
-                        // but it does not return it, and we need the state anyway.
                         let state = state_spec.evaluate(epoch, self)?;
-                        let this_eval = event.eval(state, self)?;
-                        let prev_state = state_spec
-                            .evaluate(epoch - event.epoch_precision, self)
+                        let this_eval = event.eval_spec(state_spec, epoch, self)?;
+                        let prev_val = event
+                            .eval_spec(state_spec, epoch - event.epoch_precision, self)
                             .ok();
-                        let next_state = state_spec
-                            .evaluate(epoch + event.epoch_precision, self)
+                        let next_val = event
+                            .eval_spec(state_spec, epoch + event.epoch_precision, self)
                             .ok();
 
-                        EventDetails::new(state, this_eval, event, prev_state, next_state, self)
+                        Ok(EventDetails::new(
+                            state, this_eval, event, prev_val, next_val,
+                        ))
                     })
                     .filter_map(|details_rslt| match details_rslt {
                         Ok(deets) => Some(deets),
@@ -116,8 +115,7 @@ impl Almanac {
                     ab_corr: event.ab_corr,
                 };
                 let f_eval = |epoch: Epoch| -> Result<f64, AnalysisError> {
-                    let state = state_spec.evaluate(epoch, self)?;
-                    boundary.eval(state, self)
+                    boundary.eval_spec(state_spec, epoch, self)
                 };
                 let h_tiny = event.epoch_precision * 10.0;
                 let f_deriv = |epoch: Epoch| -> Result<f64, AnalysisError> {
@@ -150,15 +148,17 @@ impl Almanac {
                         // Find the actual event extrema at this time by evaluating the event
                         // (not its derivative like we have been).
                         let state = state_spec.evaluate(epoch, self)?;
-                        let this_eval = boundary.eval(state, self)?;
-                        let prev_state = state_spec
-                            .evaluate(epoch - event.epoch_precision, self)
+                        let this_eval = boundary.eval_spec(state_spec, epoch, self)?;
+                        let prev_val = boundary
+                            .eval_spec(state_spec, epoch - event.epoch_precision, self)
                             .ok();
-                        let next_state = state_spec
-                            .evaluate(epoch + event.epoch_precision, self)
+                        let next_val = boundary
+                            .eval_spec(state_spec, epoch + event.epoch_precision, self)
                             .ok();
 
-                        EventDetails::new(state, this_eval, &boundary, prev_state, next_state, self)
+                        Ok(EventDetails::new(
+                            state, this_eval, &boundary, prev_val, next_val,
+                        ))
                     })
                     .filter_map(|details_rslt| match details_rslt {
                         Ok(deets) => Some(deets),
@@ -265,8 +265,9 @@ impl Almanac {
                     let start_orbit = state_spec.evaluate(intersect_start, self)?;
                     let end_orbit = state_spec.evaluate(intersect_end, self)?;
 
-                    let start_eval = min_boundary_event.eval(start_orbit, self)?;
-                    let end_eval = max_boundary_event.eval(start_orbit, self)?;
+                    let start_eval =
+                        min_boundary_event.eval_spec(state_spec, intersect_start, self)?;
+                    let end_eval = max_boundary_event.eval_spec(state_spec, intersect_end, self)?;
 
                     // We don't need the prev/next evaluations because we know that the event is rising and falling
                     // via the intersection call.
@@ -278,7 +279,7 @@ impl Almanac {
                             prev_value: None,
                             next_value: None,
                             pm_duration: event.epoch_precision,
-                            repr: min_boundary_event.eval_string(start_orbit, self)?,
+                            repr: min_boundary_event.format_eval(start_orbit.epoch, start_eval),
                         },
                         fall: EventDetails {
                             orbit: end_orbit,
@@ -287,7 +288,7 @@ impl Almanac {
                             prev_value: None,
                             next_value: None,
                             pm_duration: event.epoch_precision,
-                            repr: max_boundary_event.eval_string(end_orbit, self)?,
+                            repr: max_boundary_event.format_eval(end_orbit.epoch, end_eval),
                         },
                     })
                 }
@@ -309,28 +310,16 @@ impl Almanac {
                     // We never cross the boundary, so check if we're in the boundary at the start or not.
                     let start_orbit = state_spec.evaluate(start_epoch, self)?;
                     // Here we must use the event itself, NOT the boundary event, to check if we are inside.
-                    let start_eval = event.eval(start_orbit, self)?;
+                    let start_eval = event.eval_spec(state_spec, start_epoch, self)?;
                     let end_orbit = state_spec.evaluate(end_epoch, self)?;
-                    let end_eval = event.eval(end_orbit, self)?;
+                    let end_eval = event.eval_spec(state_spec, end_epoch, self)?;
 
                     if start_eval >= 0.0 {
                         // The condition is met for the entire duration.
-                        let rise = EventDetails::new(
-                            start_orbit,
-                            start_eval,
-                            event,
-                            None,
-                            Some(end_orbit),
-                            self,
-                        )?;
-                        let fall = EventDetails::new(
-                            end_orbit,
-                            end_eval,
-                            event,
-                            Some(start_orbit),
-                            None,
-                            self,
-                        )?;
+                        let rise =
+                            EventDetails::new(start_orbit, start_eval, event, None, Some(end_eval));
+                        let fall =
+                            EventDetails::new(end_orbit, end_eval, event, Some(start_eval), None);
                         return Ok(vec![EventArc { rise, fall }]);
                     } else {
                         // The condition is never met.
@@ -339,8 +328,7 @@ impl Almanac {
                 }
 
                 // We have at least one crossing at this point.
-                let start_orbit = state_spec.evaluate(start_epoch, self)?;
-                let start_eval = boundary_event.eval(start_orbit, self)?;
+                let start_eval = boundary_event.eval_spec(state_spec, start_epoch, self)?;
 
                 // So we can employ the same logic, we're using signum checks directly.
                 let desired_sign = if matches!(event.condition, Condition::LessThan(..)) {
@@ -358,16 +346,16 @@ impl Almanac {
                 // If we start *inside* the arc, create a "rise" event for the start.
                 if is_inside_arc {
                     let start_orbit = state_spec.evaluate(start_epoch, self)?;
-                    let start_eval = boundary_event.eval(start_orbit, self)?;
-                    let next_orbit = state_spec.evaluate(start_epoch + event.epoch_precision, self);
+                    let next_eval = boundary_event
+                        .eval_spec(state_spec, start_epoch + event.epoch_precision, self)
+                        .ok();
                     let start_details = EventDetails::new(
                         start_orbit,
                         start_eval,
                         &boundary_event,
                         None,
-                        next_orbit.ok(),
-                        self,
-                    )?;
+                        next_eval,
+                    );
                     rise = Some(start_details);
                 }
 
@@ -391,17 +379,13 @@ impl Almanac {
                 // After the loop, if we are *still* in an arc, it must continue until `end_epoch`.
                 if is_inside_arc && let Some(rise) = rise.take() {
                     let end_orbit = state_spec.evaluate(end_epoch, self)?;
-                    let end_eval = boundary_event.eval(end_orbit, self)?;
-                    let prev_orbit = state_spec.evaluate(end_epoch - event.epoch_precision, self);
+                    let end_eval = boundary_event.eval_spec(state_spec, end_epoch, self)?;
+                    let prev_eval = boundary_event
+                        .eval_spec(state_spec, end_epoch - event.epoch_precision, self)
+                        .ok();
 
-                    let fall_details = EventDetails::new(
-                        end_orbit,
-                        end_eval,
-                        &boundary_event,
-                        prev_orbit.ok(),
-                        None,
-                        self,
-                    )?;
+                    let fall_details =
+                        EventDetails::new(end_orbit, end_eval, &boundary_event, prev_eval, None);
 
                     arcs.push(EventArc {
                         rise,
@@ -456,22 +440,34 @@ impl Almanac {
 
         // Build the AER data
         let mut arcs = Vec::with_capacity(event_arcs.len());
+        let location_ref = location_ref.ok_or(AnalysisError::GenericAnalysisError {
+            err: format!("location reference not found for location ID {location_id}"),
+        })?;
+        let location = location.ok_or(AnalysisError::GenericAnalysisError {
+            err: format!("location data not found for location ID {location_id}"),
+        })?;
 
         for comm in event_arcs {
             let ts = TimeSeries::exclusive(comm.start_epoch(), comm.end_epoch(), sample_rate);
             let mut aer_data = ts
                 .par_bridge()
                 .map(|epoch| {
-                    // Eval the state spec
-                    let rx = state_spec.evaluate(epoch, self)?;
-
-                    self.azimuth_elevation_range_sez_from_location_id(
-                        rx,
-                        location_id,
+                    self.azimuth_elevation_range_sez_from_location_picard(
+                        epoch,
+                        |epoch_eval| {
+                            state_spec
+                                .evaluate_geometric(epoch_eval, self)
+                                .map_err(|e| AlmanacError::GenericError {
+                                    err: format!("{e}"),
+                                })
+                        },
+                        &location,
                         obstructing_body,
                         event.ab_corr,
                     )
-                    .context(AlmanacVisibilitySnafu { state: rx })
+                    .map_err(|source| AnalysisError::GenericAnalysisError {
+                        err: format!("computing AER at {epoch}: {source}"),
+                    })
                 })
                 .collect::<Result<Vec<AzElRange>, AnalysisError>>()?;
             aer_data.sort_unstable_by_key(|aer| aer.epoch);
@@ -479,18 +475,10 @@ impl Almanac {
             arcs.push(VisibilityArc {
                 rise: comm.rise,
                 fall: comm.fall,
-                location_ref: location_ref
-                    .clone()
-                    .ok_or(AnalysisError::GenericAnalysisError {
-                        err: format!("location reference not found for location ID {location_id}"),
-                    })?,
+                location_ref: location_ref.clone(),
                 aer_data,
                 sample_rate,
-                location: location
-                    .clone()
-                    .ok_or(AnalysisError::GenericAnalysisError {
-                        err: format!("location data not found for location ID {location_id}"),
-                    })?,
+                location: location.clone(),
             });
         }
 

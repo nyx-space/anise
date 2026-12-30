@@ -195,7 +195,7 @@ impl DCM {
     }
 
     /// Return the time derivative of this DMC, if set.
-    /// :rtype: numpy.ndarray
+    /// :rtype: numpy.ndarray | None
     #[getter]
     fn get_rot_mat_dt<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyArray2<f64>>>> {
         if self.rot_mat_dt.is_none() {
@@ -248,7 +248,7 @@ impl DCM {
     }
 
     /// Returns the skew symmetric matrix if this DCM defines a rotation rate.
-    /// :rtype: np.array
+    /// :rtype: numpy.ndarray | None
     #[pyo3(name = "skew_symmetric")]
     fn py_skew_symmetric<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray2<f64>>> {
         self.skew_symmetric().map(|tilde| {
@@ -262,7 +262,7 @@ impl DCM {
     }
 
     /// Returns the angular velocity vector in rad/s of this DCM is it has a defined rotation rate.
-    /// :rtype: np.array
+    /// :rtype: numpy.ndarray | None
     #[pyo3(name = "angular_velocity_rad_s")]
     fn py_angular_velocity_rad_s<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<f64>>> {
         self.angular_velocity_rad_s().map(|w| {
@@ -276,7 +276,7 @@ impl DCM {
     }
 
     /// Returns the angular velocity vector in deg/s if a rotation rate is defined.
-    /// :rtype: np.array
+    /// :rtype: numpy.ndarray | None
     #[pyo3(name = "angular_velocity_deg_s")]
     fn py_angular_velocity_deg_s<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<f64>>> {
         self.angular_velocity_deg_s().map(|w| {

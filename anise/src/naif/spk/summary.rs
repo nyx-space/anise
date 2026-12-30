@@ -169,7 +169,7 @@ impl NAIFSummaryRecord for SPKSummaryRecord {
     fn data_type(&self) -> Result<DafDataType, Self::Error> {
         DafDataType::try_from(self.data_type_i).map_err(|source| EphemerisError::SPK {
             action: "converting data type from i32",
-            source,
+            source: Box::new(source),
         })
     }
 

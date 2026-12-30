@@ -201,24 +201,24 @@ impl AzElRange {
         Ok(())
     }
 
-    /// :rtype: Frame
+    /// :rtype: Frame | None
     #[getter]
     fn get_obstructed_by(&self) -> PyResult<Option<Frame>> {
         Ok(self.obstructed_by)
     }
-    /// :type obstructed_by: Frame
+    /// :type obstructed_by: Frame | None
     #[setter]
     fn set_obstructed_by(&mut self, obstructed_by: Option<Frame>) -> PyResult<()> {
         self.obstructed_by = obstructed_by;
         Ok(())
     }
 
-    /// :rtype: float
+    /// :rtype: float | None
     #[getter]
     fn get_mask_deg(&self) -> PyResult<Option<f64>> {
         Ok(self.mask_deg)
     }
-    /// :type mask_deg: float
+    /// :type mask_deg: float | None
     #[setter]
     fn set_mask_deg(&mut self, mask_deg: Option<f64>) -> PyResult<()> {
         self.mask_deg = mask_deg;
@@ -251,7 +251,7 @@ impl AzElRange {
 
     /// Allows for pickling the object
     ///
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[Epoch, float, float, float, float, Frame | None, float | None]
     #[allow(clippy::type_complexity)]
     fn __getnewargs__(
         &self,

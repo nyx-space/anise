@@ -16,7 +16,7 @@ use serde_dhall::StaticType;
 use std::collections::BTreeMap;
 
 #[cfg(feature = "python")]
-use crate::file2heap;
+use bytes::Bytes;
 #[cfg(feature = "python")]
 use pyo3::exceptions::PyException;
 #[cfg(feature = "python")]
@@ -30,15 +30,18 @@ use super::{DataSet, DataSetType};
 
 /// Entry of a Spacecraft Dhall set
 ///
-/// :type id: int, optional
-/// :type alias: str, optional
 /// :type value: SpacecraftData
+/// :type id: int, optional
+/// :type name: str, optional
 #[derive(Clone, Debug, StaticType, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object, get_all, set_all))]
-#[cfg_attr(feature = "python", pyo3(module = "anise"))]
+#[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 pub struct SpacecraftDhallSetEntry {
+    /// :rtype: int | None
     pub id: Option<NaifId>,
+    /// :rtype: str | None
     pub name: Option<String>,
+    /// :rtype: SpacecraftData
     pub value: SpacecraftData,
 }
 
@@ -57,10 +60,10 @@ impl SpacecraftDhallSetEntry {
 }
 /// A Dhall-serializable Spacecraft DhallSet that serves as an optional intermediate to the SpacecraftDataSet kernels.
 ///
-/// :type data: list
+/// :type data: list[SpacecraftDhallSetEntry]
 #[derive(Clone, Debug, StaticType, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
-#[cfg_attr(feature = "python", pyo3(module = "anise"))]
+#[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 pub struct SpacecraftDhallSet {
     data: Vec<SpacecraftDhallSetEntry>,
 }
@@ -87,7 +90,12 @@ impl SpacecraftDhallSet {
     }
 
     /// Deserialize the Dhall string of a Spacecraft data set into its Dhall representation structure.
+    ///
+    /// Only environment variable imports (`env:MY_VAR as Text`) are resolved: the string is data
+    /// rather than a configuration file, so it must not be able to read files of the host nor
+    /// reach the network.
     pub fn from_dhall(repr: &str) -> Result<Self, String> {
+        crate::structure::dhall::check_imports(repr)?;
         let me: Self = serde_dhall::from_str(repr)
             .static_type_annotation()
             .parse()
@@ -113,12 +121,12 @@ impl SpacecraftDhallSet {
         Self { data }
     }
 
-    /// :rtype: list
+    /// :rtype: list[SpacecraftDhallSetEntry]
     #[getter]
     fn get_data(&self) -> Vec<SpacecraftDhallSetEntry> {
         self.data.clone()
     }
-    /// :type data: list
+    /// :type data: list[SpacecraftDhallSetEntry]
     #[setter]
     fn set_data(&mut self, data: Vec<SpacecraftDhallSetEntry>) {
         self.data = data;
@@ -216,7 +224,7 @@ impl SpacecraftDataSet {
 /// Use this class to load and unload kernels. Manipulate using its SpacecraftDhallSet representation.
 #[cfg(feature = "python")]
 #[cfg_attr(feature = "python", pyclass)]
-#[cfg_attr(feature = "python", pyo3(module = "anise"))]
+#[cfg_attr(feature = "python", pyo3(module = "anise.astro"))]
 #[pyo3(name = "SpacecraftDataSet")]
 pub struct PySpacecraftDataSet {
     inner: SpacecraftDataSet,
@@ -231,9 +239,9 @@ impl PySpacecraftDataSet {
     /// :rtype: SpacecraftDataSet
     #[classmethod]
     fn load(_cls: Bound<'_, PyType>, path: &str) -> Result<Self, PyErr> {
-        let dataset = SpacecraftDataSet::try_from_bytes(
-            file2heap!(path).map_err(|e| PyException::new_err(e.to_string()))?,
-        )
+        let dataset = SpacecraftDataSet::try_from_bytes(Bytes::from(
+            std::fs::read(path).map_err(|e| PyException::new_err(e.to_string()))?,
+        ))
         .map_err(|e| PyException::new_err(e.to_string()))?;
 
         Ok(Self { inner: dataset })
@@ -356,5 +364,38 @@ mod ut_sc_dhall {
         println!("{to_dataset}");
 
         assert!(!to_dataset.lut.is_empty());
+    }
+
+    #[test]
+    fn from_dhall_rejects_imports() {
+        let set = SpacecraftDhallSet {
+            data: vec![SpacecraftDhallSetEntry {
+                id: Some(1),
+                name: Some("probe".to_string()),
+                value: SpacecraftData {
+                    mass: None,
+                    srp_data: None,
+                    drag_data: None,
+                    inertia: None,
+                },
+            }],
+        };
+        let as_dhall = set.to_dhall().unwrap();
+        assert!(as_dhall.contains("\"probe\""));
+
+        // Environment variable imports are still resolved when parsing a string.
+        let with_env = as_dhall.replace("\"probe\"", "(env:CARGO_MANIFEST_DIR as Text)");
+        let from_env = SpacecraftDhallSet::from_dhall(&with_env).unwrap();
+        assert_eq!(
+            from_env.data[0].name.as_deref(),
+            Some(env!("CARGO_MANIFEST_DIR"))
+        );
+
+        // A Dhall string is data rather than a configuration file on disk, so an import must
+        // not be able to pull the host's files into the parsed value nor reach the network.
+        let with_file = as_dhall.replace("\"probe\"", "(./Cargo.toml as Text)");
+        assert!(SpacecraftDhallSet::from_dhall(&with_file).is_err());
+        let with_remote = as_dhall.replace("\"probe\"", "(https://example.com/name as Text)");
+        assert!(SpacecraftDhallSet::from_dhall(&with_remote).is_err());
     }
 }

@@ -10,7 +10,7 @@ from anise import (
 )
 from anise.analysis import Condition, Event
 from anise.astro import Frame, FrameUid, Location, TerrainMask
-from anise.constants import Frames
+from anise.constants import CelestialObjects, Frames
 from anise.time import Duration, Epoch, TimeSeries, Unit
 
 
@@ -33,7 +33,7 @@ def test_analysis_gen_report():
     observer_frame = analysis.FrameSpec.Loaded(Frames.MOON_ICRS)
 
     state = analysis.StateSpec(
-        target_frame=target_frame,
+        target_id=CelestialObjects.EARTH,
         observer_frame=observer_frame,
         ab_corr=None,
     )
@@ -45,7 +45,7 @@ def test_analysis_gen_report():
     )
 
     sun_state = analysis.StateSpec(
-        target_frame=target_frame,
+        target_id=CelestialObjects.EARTH,
         observer_frame=analysis.FrameSpec.Loaded(Frames.SUN_ICRS),
         ab_corr=Aberration("LT"),
     )
@@ -61,7 +61,7 @@ def test_analysis_gen_report():
 
     # Rebuild the Local Solar Time calculation from fundamental expressions
     earth_sun = analysis.StateSpec(
-        target_frame=analysis.FrameSpec.Loaded(Frames.SUN_ICRS),
+        target_id=CelestialObjects.SUN,
         observer_frame=observer_frame,
         ab_corr=Aberration("LT"),
     )
@@ -167,7 +167,7 @@ def test_analysis_gen_report():
     assert (
         last_row["Hmag (km)"]
         == last_row[
-            "|Radius(Earth ICRS -> Moon ICRS) ⨯ Velocity(Earth ICRS -> Moon ICRS)|"
+            "|Radius(Earth seen from Moon ICRS) ⨯ Velocity(Earth seen from Moon ICRS)|"
         ]
     )
 
@@ -197,7 +197,7 @@ def test_analysis_event():
     lro_frame = Frame(-85, 1)  # LRO NAIF ID
 
     lro_state_spec = analysis.StateSpec(
-        target_frame=analysis.FrameSpec.Loaded(lro_frame),
+        target_id=-85,
         observer_frame=analysis.FrameSpec.Loaded(Frames.MOON_ICRS),
         ab_corr=None,
     )
@@ -344,7 +344,7 @@ def test_location_accesses():
     start_epoch, _end_epoch = almanac.spk_domain(-85)
 
     lro_state_spec = analysis.StateSpec(
-        target_frame=analysis.FrameSpec.Loaded(lro_frame),
+        target_id=-85,
         observer_frame=analysis.FrameSpec.Loaded(Frames.MOON_ICRS),
         ab_corr=None,
     )

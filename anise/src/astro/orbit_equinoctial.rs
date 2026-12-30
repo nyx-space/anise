@@ -11,8 +11,8 @@
 use super::{PhysicsResult, orbit::INC_EPSILON_DEG, orbit::Orbit};
 
 use crate::errors::{
-    EquinoctialInclinationSnafu, InfiniteValueSnafu, ParabolicSemiParamSnafu,
-    RadiusSnafu, VelocitySnafu,
+    EquinoctialInclinationSnafu, InfiniteValueSnafu, ParabolicSemiParamSnafu, RadiusSnafu,
+    VelocitySnafu,
 };
 use crate::math::{Vector3, angles::between_0_360};
 use crate::prelude::Frame;
@@ -100,16 +100,10 @@ pub(crate) fn cartesian_to_modified_equinoctial(
 
     // Unit vectors spanning the orbit plane.
     let sec2_half_inclination = 1.0 + h.powi(2) + k.powi(2);
-    let f_hat = Vector3::new(
-        1.0 - k.powi(2) + h.powi(2),
-        2.0 * k * h,
-        -2.0 * k
-    ) / sec2_half_inclination;
-    let g_hat = Vector3::new(
-        2.0 * k * h,
-        1.0 + k.powi(2) - h.powi(2),
-        2.0 * h
-    ) / sec2_half_inclination;
+    let f_hat =
+        Vector3::new(1.0 - k.powi(2) + h.powi(2), 2.0 * k * h, -2.0 * k) / sec2_half_inclination;
+    let g_hat =
+        Vector3::new(2.0 * k * h, 1.0 + k.powi(2) - h.powi(2), 2.0 * h) / sec2_half_inclination;
 
     let ecc_vec = velocity_km_s.cross(&h_vec_km2_per_s) / mu_km3_s2 - r_hat;
     let f = ecc_vec.dot(&f_hat);
@@ -143,7 +137,9 @@ pub(crate) fn modified_equinoctial_to_cartesian(
 ) -> PhysicsResult<(Vector3, Vector3)> {
     ensure!(
         p_km > f64::EPSILON,
-        RadiusSnafu { action: "semi-latus rectum must be positive" }
+        RadiusSnafu {
+            action: "semi-latus rectum must be positive"
+        }
     );
 
     let (sin_l, cos_l) = true_lon_deg.to_radians().sin_cos();
@@ -155,16 +151,10 @@ pub(crate) fn modified_equinoctial_to_cartesian(
 
     // Unit vectors spanning the orbit plane.
     let sec2_half_inclination = 1.0 + h.powi(2) + k.powi(2);
-    let f_hat = Vector3::new(
-        1.0 - k.powi(2) + h.powi(2),
-        2.0 * k * h,
-        -2.0 * k
-    ) / sec2_half_inclination;
-    let g_hat = Vector3::new(
-        2.0 * k * h,
-        1.0 + k.powi(2) - h.powi(2),
-        2.0 * h
-    ) / sec2_half_inclination;
+    let f_hat =
+        Vector3::new(1.0 - k.powi(2) + h.powi(2), 2.0 * k * h, -2.0 * k) / sec2_half_inclination;
+    let g_hat =
+        Vector3::new(2.0 * k * h, 1.0 + k.powi(2) - h.powi(2), 2.0 * h) / sec2_half_inclination;
 
     let x = r_mag_km * cos_l;
     let y = r_mag_km * sin_l;
@@ -210,7 +200,9 @@ impl ModifiedEquinoctialState {
         frame: Frame,
     ) -> PhysicsResult<Self> {
         ensure!(
-            [p_km, f, g, h, k, true_lon_deg].iter().all(|v| v.is_finite()),
+            [p_km, f, g, h, k, true_lon_deg]
+                .iter()
+                .all(|v| v.is_finite()),
             InfiniteValueSnafu {
                 action: "construct ModifiedEquinoctialState"
             }
@@ -250,6 +242,7 @@ impl Orbit {
     /// + `p`: orbit plane tilt (y-component): `p = sin(i/2) sin(Ω)`
     /// + `q`: orbit plane tilt (x-component): `q = sin(i/2) cos(Ω)`
     /// + `lambda_deg`: the mean longitude, in degrees: `λ = M + ω + Ω`
+    ///
     /// NOTE: It routes through the Keplerian elements, so it is singular for circular
     /// and equatorial orbits.
     #[allow(clippy::too_many_arguments)]

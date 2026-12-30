@@ -186,15 +186,11 @@ fn validate_aer_vs_gmat_cislunar2() {
     for (rx, (range_km, range_rate_km_s)) in
         states.iter().copied().zip(observations.iter().copied())
     {
-        let omega = almanac
-            .angular_velocity_wrt_j2000_rad_s(IAU_EARTH_FRAME, rx.epoch)
-            .unwrap();
         // Rebuild the ground stations
-        let tx = Orbit::try_latlongalt_omega(
+        let tx = Orbit::try_latlongalt(
             DSS65_LATITUDE_DEG,
             DSS65_LONGITUDE_DEG,
             DSS65_HEIGHT_KM,
-            omega,
             rx.epoch,
             almanac.frame_info(IAU_EARTH_FRAME).unwrap(),
         )

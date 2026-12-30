@@ -17,6 +17,7 @@ use crate::{
     almanac::Almanac,
     analysis::{AlmanacStateSpecSnafu, AnalysisError},
     astro::Aberration,
+    constants::celestial_objects::celestial_name_from_id,
     math::{Matrix3, cartesian::CartesianState, rotation::DCM},
     prelude::Frame,
 };
@@ -83,7 +84,7 @@ impl OrthogonalFrame {
                 let x_vec = x.evaluate(epoch, almanac)?;
                 let z_vec = z.evaluate(epoch, almanac)?;
 
-                let y_vec = x_vec.cross(&z_vec);
+                let y_vec = z_vec.cross(&x_vec);
 
                 (x_vec, y_vec, z_vec)
             }
@@ -108,8 +109,8 @@ impl OrthogonalFrame {
     }
 }
 
-/// Plane selector, sets the missing component to zero.
-/// For example, Plane::YZ will multiply the DCM by [[1, 0. 0], [0, 1, 0], [0, 0, 0]]
+/// Plane selector, sets the missing component of the rotated vector to zero.
+/// For example, Plane::YZ zeroes the X component of the vector once it is in the frame.
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.analysis"))]
 #[derive(Copy, Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -132,14 +133,18 @@ impl Plane {
 /// StateSpec allows defining a state from the target to the observer
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct StateSpec {
-    pub target_frame: FrameSpec,
+    pub target_id: i32,
     pub observer_frame: FrameSpec,
     pub ab_corr: Option<Aberration>,
 }
 
 impl fmt::Display for StateSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} -> {}", self.target_frame, self.observer_frame)
+        let body_name = match celestial_name_from_id(self.target_id) {
+            Some(name) => name.to_string(),
+            None => format!("body {}", self.target_id),
+        };
+        write!(f, "{} seen from {}", body_name, self.observer_frame)
     }
 }
 
@@ -158,19 +163,34 @@ impl StateSpec {
 impl StateSpecTrait for StateSpec {
     /// Evaluates this state specification at the provided epoch.
     fn evaluate(&self, epoch: Epoch, almanac: &Almanac) -> Result<CartesianState, AnalysisError> {
-        if let FrameSpec::Loaded(target_frame) = self.target_frame {
-            if let FrameSpec::Loaded(observer_frame) = self.observer_frame {
-                almanac
-                    .transform(target_frame, observer_frame, epoch, self.ab_corr)
-                    .context(AlmanacStateSpecSnafu {
-                        spec: Box::new(self.clone()),
-                        epoch,
-                    })
-            } else {
-                Err(AnalysisError::YetUnimplemented {
-                    err: "custom frames in not yet supported",
+        if let FrameSpec::Loaded(observer_frame) = self.observer_frame {
+            almanac
+                .state_of(self.target_id, observer_frame, epoch, self.ab_corr)
+                .context(AlmanacStateSpecSnafu {
+                    spec: Box::new(self.clone()),
+                    epoch,
                 })
-            }
+        } else {
+            Err(AnalysisError::YetUnimplemented {
+                err: "custom frames in not yet supported",
+            })
+        }
+    }
+
+    /// Evaluates this state specification geometrically (without aberration correction).
+    /// Used by light-time solvers (such as Picard iteration) that apply aberration along the link.
+    fn evaluate_geometric(
+        &self,
+        epoch: Epoch,
+        almanac: &Almanac,
+    ) -> Result<CartesianState, AnalysisError> {
+        if let FrameSpec::Loaded(observer_frame) = self.observer_frame {
+            almanac
+                .state_of(self.target_id, observer_frame, epoch, None)
+                .context(AlmanacStateSpecSnafu {
+                    spec: Box::new(self.clone()),
+                    epoch,
+                })
         } else {
             Err(AnalysisError::YetUnimplemented {
                 err: "custom frames in not yet supported",
@@ -187,6 +207,64 @@ pub trait StateSpecTrait: Clone + core::fmt::Debug + core::fmt::Display + Sync {
     /// Evaluates this state specification at the provided epoch, returning a cartesian state
     fn evaluate(&self, epoch: Epoch, almanac: &Almanac) -> Result<CartesianState, AnalysisError>;
 
+    /// Evaluates this state specification geometrically (without aberration correction).
+    /// Implementors whose `evaluate` already returns geometric states (e.g. propagated trajectories)
+    /// can rely on the default implementation.
+    fn evaluate_geometric(
+        &self,
+        epoch: Epoch,
+        almanac: &Almanac,
+    ) -> Result<CartesianState, AnalysisError> {
+        self.evaluate(epoch, almanac)
+    }
+
     /// Returns the aberration correction, if set.
     fn ab_corr(&self) -> Option<Aberration>;
+}
+
+#[cfg(test)]
+mod ut_orthogonal_frame {
+    use super::{OrthogonalFrame, VectorExpr};
+    use crate::math::Vector3;
+    use crate::prelude::{Almanac, Epoch};
+
+    fn fixed(x: f64, y: f64, z: f64) -> VectorExpr {
+        VectorExpr::Fixed { x, y, z }
+    }
+
+    /// The DCM built from an orthogonal frame must be a rotation, i.e. an orthonormal
+    /// right-handed basis, for each of the three ways of defining that frame.
+    #[test]
+    fn all_definitions_are_right_handed() {
+        let almanac = Almanac::default();
+        let epoch = Epoch::from_tdb_seconds(0.0);
+
+        let x = fixed(1.0, 0.0, 0.0);
+        let y = fixed(0.0, 1.0, 0.0);
+        let z = fixed(0.0, 0.0, 1.0);
+
+        let xy = OrthogonalFrame::XY {
+            x: x.clone(),
+            y: y.clone(),
+        }
+        .evaluate(epoch, &almanac)
+        .unwrap();
+        assert!(xy.is_valid(1e-12, 1e-12), "XY is not a rotation: {xy}");
+        assert_eq!(xy.rot_mat.row(2).transpose(), Vector3::new(0.0, 0.0, 1.0));
+
+        let xz = OrthogonalFrame::XZ {
+            x: x.clone(),
+            z: z.clone(),
+        }
+        .evaluate(epoch, &almanac)
+        .unwrap();
+        assert!(xz.is_valid(1e-12, 1e-12), "XZ is not a rotation: {xz}");
+        assert_eq!(xz.rot_mat.row(1).transpose(), Vector3::new(0.0, 1.0, 0.0));
+
+        let yz = OrthogonalFrame::YZ { y, z }
+            .evaluate(epoch, &almanac)
+            .unwrap();
+        assert!(yz.is_valid(1e-12, 1e-12), "YZ is not a rotation: {yz}");
+        assert_eq!(yz.rot_mat.row(0).transpose(), Vector3::new(1.0, 0.0, 0.0));
+    }
 }

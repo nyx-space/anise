@@ -13,12 +13,11 @@ use snafu::ResultExt;
 use super::OrientationError;
 use super::OrientationPhysicsSnafu;
 use crate::almanac::Almanac;
-use crate::constants::orientations::ICRS;
+use crate::constants::orientations::{ICRS, J2000};
 use crate::hifitime::Epoch;
 use crate::math::Vector3;
 use crate::math::cartesian::CartesianState;
 use crate::math::rotation::DCM;
-use crate::math::units::*;
 use crate::prelude::Frame;
 
 impl Almanac {
@@ -42,7 +41,10 @@ impl Almanac {
         epoch: Epoch,
     ) -> Result<DCM, OrientationError> {
         // If there is no frame info, the user hasn't loaded this frame, but might still want to compute a translation.
-        if let Ok(to_frame_info) = self.frame_info(to_frame) {
+        if !self.planetary_data.is_empty()
+            && !to_frame.is_geodetic()
+            && let Ok(to_frame_info) = self.frame_info(to_frame)
+        {
             // User has loaded the planetary data for this frame, so let's use that as the to_frame.
             to_frame = to_frame_info;
         }
@@ -58,8 +60,11 @@ impl Almanac {
             ));
         }
 
-        let (node_count, path, common_node) =
-            self.common_orientation_path(from_frame, to_frame, epoch)?;
+        let (node_count, path, common_node) = self.common_orientation_path(
+            from_frame.orientation_id,
+            to_frame.orientation_id,
+            epoch,
+        )?;
 
         // The `dcm_fwrd` variable stores the rotation from the `from_frame` to the common ancestor.
         let mut dcm_fwrd = if from_frame.orient_origin_id_match(common_node) {
@@ -81,7 +86,7 @@ impl Almanac {
         for cur_node_id in path.iter().take(node_count) {
             let next_parent = cur_node_id.expect("path entry within node_count must be Some");
             if next_parent == ICRS {
-                // The parent rotation of J2000 is itself, so we can skip this.
+                // The parent rotation of ICRS is itself, so we can skip this.
                 continue;
             }
 
@@ -168,6 +173,15 @@ impl Almanac {
         from_frame: Frame,
         epoch: Epoch,
     ) -> Result<Vector3, OrientationError> {
+        self.angular_velocity_rad_s(from_frame, from_frame.with_orient(J2000), epoch)
+    }
+
+    /// Returns the angular velocity vector in rad/s of the from_frame wrt to the ICRS frame.
+    pub fn angular_velocity_wrt_icrs_rad_s(
+        &self,
+        from_frame: Frame,
+        epoch: Epoch,
+    ) -> Result<Vector3, OrientationError> {
         self.angular_velocity_rad_s(from_frame, from_frame.with_orient(ICRS), epoch)
     }
 
@@ -199,32 +213,36 @@ impl Almanac {
         from_frame: Frame,
         epoch: Epoch,
     ) -> Result<Vector3, OrientationError> {
+        self.angular_velocity_deg_s(from_frame, from_frame.with_orient(J2000), epoch)
+    }
+
+    /// Returns the angular velocity vector in deg/s of the from_frame wrt to the ICRS frame.
+    pub fn angular_velocity_wrt_icrs_deg_s(
+        &self,
+        from_frame: Frame,
+        epoch: Epoch,
+    ) -> Result<Vector3, OrientationError> {
         self.angular_velocity_deg_s(from_frame, from_frame.with_orient(ICRS), epoch)
     }
 
-    /// Rotates a state with its origin (`to_frame`) and given its units (distance_unit, time_unit), returns that state with respect to the requested frame
+    /// Rotates a state with its origin (`to_frame`) and returns that state with respect to the requested frame
     ///
-    /// **WARNING:** This function only performs the translation and no rotation _whatsoever_. Use the `transform_state_to` function instead to include rotations.
+    /// **WARNING:** This function only performs the rotation and no rotation _whatsoever_. Use the `transform_state_to` function instead to include rotations.
     #[allow(clippy::too_many_arguments)]
     pub fn rotate_state_to(
         &self,
-        position: Vector3,
-        velocity: Vector3,
+        radius_km: Vector3,
+        velocity_km_s: Vector3,
         from_frame: Frame,
         to_frame: Frame,
         epoch: Epoch,
-        distance_unit: LengthUnit,
-        time_unit: TimeUnit,
     ) -> Result<CartesianState, OrientationError> {
         // Compute the frame translation
         let dcm = self.rotate(from_frame, to_frame, epoch)?;
 
-        let dist_unit_factor = LengthUnit::Kilometer.to_meters() * distance_unit.from_meters();
-        let time_unit_factor = time_unit.in_seconds();
-
         let input_state = CartesianState {
-            radius_km: position * dist_unit_factor,
-            velocity_km_s: velocity * dist_unit_factor / time_unit_factor,
+            radius_km,
+            velocity_km_s,
             epoch,
             frame: from_frame,
         };

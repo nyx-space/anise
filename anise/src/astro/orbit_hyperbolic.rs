@@ -12,11 +12,8 @@ use super::PhysicsResult;
 
 use crate::{
     astro::orbit::Orbit,
-    errors::{InfiniteValueSnafu, NotHyperbolicSnafu, PhysicsError},
-    math::{
-        Vector3,
-        angles::{between_0_360, between_pm_180},
-    },
+    errors::{HyperbolicTrueAnomalySnafu, InfiniteValueSnafu, NotHyperbolicSnafu, PhysicsError},
+    math::{Vector3, angles::between_pm_180},
     prelude::Frame,
 };
 
@@ -28,7 +25,7 @@ use pyo3::prelude::*;
 
 #[cfg_attr(feature = "python", pymethods)]
 impl Orbit {
-    /// Returns the hyperbolic anomaly in degrees between 0 and 360.0
+    /// Returns the hyperbolic anomaly in degrees, negative on the inbound leg and unbounded.
     /// Returns an error if the orbit is not hyperbolic.
     ///
     /// :rtype: float
@@ -37,9 +34,12 @@ impl Orbit {
         if ecc <= 1.0 {
             Err(PhysicsError::NotHyperbolic { ecc })
         } else {
-            let (sin_ta, cos_ta) = self.ta_deg()?.to_radians().sin_cos();
-            let sinh_h = (sin_ta * (ecc.powi(2) - 1.0).sqrt()) / (1.0 + ecc * cos_ta);
-            Ok(between_0_360(sinh_h.asinh().to_degrees()))
+            let ta_deg = self.ta_deg()?;
+            let (sin_ta, cos_ta) = ta_deg.to_radians().sin_cos();
+            let denom = 1.0 + ecc * cos_ta;
+            ensure!(denom > 0.0, HyperbolicTrueAnomalySnafu { ta_deg });
+            let sinh_h = (sin_ta * (ecc.powi(2) - 1.0).sqrt()) / denom;
+            Ok(sinh_h.asinh().to_degrees())
         }
     }
 
@@ -66,7 +66,7 @@ impl Orbit {
     /// Linearized Time of Flight (LTOF) along the incoming asymptote to B-Plane crossing:
     /// $\text{LTOF} = -(\mathbf{r} \cdot \hat{\mathbf{S}}) / v_\infty$.
     /// Positive when the spacecraft is inbound (prior to B-Plane crossing) and negative after crossing.
-    /// :rtype: time.Duration
+    /// :rtype: Duration
     pub fn b_ltof(&self) -> PhysicsResult<Duration> {
         Ok(BPlane::new(*self)?.ltof)
     }
@@ -136,22 +136,27 @@ impl Orbit {
 pub struct BPlane {
     /// Component of the impact parameter vector along the $\hat{\mathbf{R}}$ axis ($\mathbf{B} \cdot \hat{\mathbf{R}}$), in kilometers.
     /// Negative values indicate a flyby over the northern hemisphere relative to the frame's $+Z$ pole.
+    /// :rtype: float
     pub b_r_km: f64,
 
     /// Component of the impact parameter vector along the $\hat{\mathbf{T}}$ axis ($\mathbf{B} \cdot \hat{\mathbf{T}}$), in kilometers.
     /// Positive values indicate a prograde pass; negative values indicate a retrograde pass.
+    /// :rtype: float
     pub b_t_km: f64,
 
     /// Linearized Time of Flight (LTOF) along the incoming asymptote to B-Plane crossing:
     /// $\text{LTOF} = -(\mathbf{r} \cdot \hat{\mathbf{S}}) / v_\infty$.
     /// Positive when the spacecraft is inbound (prior to B-Plane crossing) and negative after crossing.
+    /// :rtype: Duration
     pub ltof: Duration,
 
     /// The inertial reference frame in which the input `Orbit` was evaluated, whose $+Z$ axis
     /// defines the reference pole $\hat{\mathbf{k}} = [0, 0, 1]^T$ for the $\hat{\mathbf{T}}$ and $\hat{\mathbf{R}}$ axes.
+    /// :rtype: Frame
     pub frame: Frame,
 
     /// The osculating epoch of the trajectory state used to compute this B-Plane.
+    /// :rtype: Epoch
     pub epoch: Epoch,
 }
 

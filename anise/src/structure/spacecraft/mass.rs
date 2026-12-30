@@ -19,6 +19,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyType};
 
 /// Defines a spacecraft mass a the sum of the dry (structural) mass and the propellant mass, both in kilogram
+///
+/// :type dry_mass_kg: float
+/// :type prop_mass_kg: float, optional
+/// :type extra_mass_kg: float, optional
 #[cfg_attr(
     feature = "python",
     pyclass(from_py_object, get_all, set_all, module = "anise.astro")
@@ -157,6 +161,8 @@ impl Encode for Mass {
 }
 
 impl<'a> Decode<'a> for Mass {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             dry_mass_kg: decoder.decode()?,

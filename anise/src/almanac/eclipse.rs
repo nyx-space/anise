@@ -289,7 +289,7 @@ impl Almanac {
     /// :type ab_corr: Aberration, optional
     /// :rtype: Duration
     pub fn ltan(&self, orbit: Orbit, ab_corr: Option<Aberration>) -> AlmanacResult<Duration> {
-        let sun_state = self.transform(SUN_ICRS, orbit.frame, orbit.epoch, ab_corr)?;
+        let sun_state = self.position_of(SUN, orbit.frame, orbit.epoch, ab_corr)?;
         let ra_sun_deg = sun_state.right_ascension_deg();
         let raan_orbit_deg = orbit.raan_deg().map_err(|e| AlmanacError::GenericError {
             err: format!("{e}"),
@@ -352,7 +352,7 @@ impl Almanac {
             .unwrap_or(1.0);
         // Compute the longitude in degrees of the state
         let long_deg = state_body_fixed.longitude_deg();
-        let sun_state = self.state_of(
+        let sun_state = self.position_of(
             SUN,
             observer_frame,
             state_body_fixed.epoch,
@@ -375,7 +375,7 @@ fn compute_occultation_percentage(
     r_ls_prime: f64,
     r_fobj_prime: f64,
 ) -> AlmanacResult<f64> {
-    if d_prime - r_ls_prime > r_fobj_prime {
+    if d_prime - r_ls_prime >= r_fobj_prime {
         // If the closest point where the apparent radius of the back object _starts_ is further
         // away than the furthest point where the front object's shadow can reach, then the light
         // source is totally visible.
@@ -621,7 +621,7 @@ mod ut_los {
 
         let pct = compute_occultation_percentage(d_prime, r_ls_prime, r_fobj_prime).unwrap();
 
-        println!("External Tangency Percentage: {}", pct);
+        println!("External Tangency Percentage: {pct}");
         assert!(pct <= 0.001);
 
         // Case 2: Inside Body Unit Mismatch
@@ -658,7 +658,12 @@ mod ut_los {
 
         let pct_inside = compute_occultation_percentage(d_prime, r_ls_prime, r_fobj_prime).unwrap();
 
-        println!("Inside Small Body Percentage: {}", pct_inside);
+        println!("Inside Small Body Percentage: {pct_inside}");
         assert!(pct_inside >= 99.999);
+
+        // Case 3: At boundary
+        let pct_at_boundary = compute_occultation_percentage(0.75, 0.25, 0.5).unwrap();
+        println!("At boundary : {pct_at_boundary}");
+        assert!(dbg!(pct_at_boundary).abs() < f64::EPSILON);
     }
 }

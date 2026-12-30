@@ -15,7 +15,7 @@ use serde_dhall::StaticType;
 use std::collections::BTreeMap;
 
 #[cfg(feature = "python")]
-use crate::file2heap;
+use bytes::Bytes;
 #[cfg(feature = "python")]
 use pyo3::exceptions::PyException;
 #[cfg(feature = "python")]
@@ -50,22 +50,22 @@ impl LocationDhallSetEntry {
         Self { id, alias, value }
     }
 
-    /// :rtype: int
+    /// :rtype: int | None
     #[getter]
     fn get_id(&self) -> Option<NaifId> {
         self.id
     }
-    /// :type id: int
+    /// :type id: int | None
     #[setter]
     fn set_id(&mut self, id: Option<NaifId>) {
         self.id = id;
     }
-    /// :rtype: str
+    /// :rtype: str | None
     #[getter]
     fn get_alias(&self) -> Option<String> {
         self.alias.clone()
     }
-    /// :type alias: str
+    /// :type alias: str | None
     #[setter]
     fn set_alias(&mut self, alias: Option<String>) {
         self.alias = alias;
@@ -83,7 +83,7 @@ impl LocationDhallSetEntry {
 }
 /// A Dhall-serializable Location DataSet that serves as an optional intermediate to the LocationDataSet kernels.
 ///
-/// :type data: list
+/// :type data: list[LocationDhallSetEntry]
 #[derive(Clone, Debug, StaticType, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise"))]
@@ -117,7 +117,12 @@ impl LocationDhallSet {
     }
 
     /// Deserialize the Dhall string of a Location data set into its Dhall representation structure.
+    ///
+    /// Only environment variable imports (`env:MY_VAR as Text`) are resolved: the string is data
+    /// rather than a configuration file, so it must not be able to read files of the host nor
+    /// reach the network.
     pub fn from_dhall(repr: &str) -> Result<Self, String> {
+        crate::structure::dhall::check_imports(repr)?;
         let me: Self = serde_dhall::from_str(repr)
             .static_type_annotation()
             .parse()
@@ -143,12 +148,12 @@ impl LocationDhallSet {
         Self { data }
     }
 
-    /// :rtype: list
+    /// :rtype: list[LocationDhallSetEntry]
     #[getter]
     fn get_data(&self) -> Vec<LocationDhallSetEntry> {
         self.data.clone()
     }
-    /// :type data: list
+    /// :type data: list[LocationDhallSetEntry]
     #[setter]
     fn set_data(&mut self, data: Vec<LocationDhallSetEntry>) {
         self.data = data;
@@ -261,9 +266,9 @@ impl PyLocationDataSet {
     /// :rtype: LocationDataSet
     #[classmethod]
     fn load(_cls: Bound<'_, PyType>, path: &str) -> Result<Self, PyErr> {
-        let dataset = LocationDataSet::try_from_bytes(
-            file2heap!(path).map_err(|e| PyException::new_err(e.to_string()))?,
-        )
+        let dataset = LocationDataSet::try_from_bytes(Bytes::from(
+            std::fs::read(path).map_err(|e| PyException::new_err(e.to_string()))?,
+        ))
         .map_err(|e| PyException::new_err(e.to_string()))?;
 
         Ok(Self { inner: dataset })
@@ -324,7 +329,7 @@ mod ut_loc_dhall {
             assert_eq!(dataset.to_dhallset().unwrap(), original);
 
             dataset.set_crc32();
-            let loaded = LocationDataSet::try_from_bytes(dataset.to_der().unwrap()).unwrap();
+            let loaded = LocationDataSet::try_from_bytes(dataset.to_der().unwrap().into()).unwrap();
             assert_eq!(
                 loaded.to_dhallset().unwrap(),
                 original,
@@ -379,5 +384,36 @@ mod ut_loc_dhall {
 
         let to_dataset = from_dhall.to_dataset().unwrap();
         println!("{to_dataset}");
+    }
+
+    #[test]
+    fn from_dhall_rejects_imports() {
+        let set = LocationDhallSet {
+            data: vec![LocationDhallSetEntry {
+                id: Some(1),
+                alias: Some("DSS65".to_string()),
+                value: Location {
+                    frame: EARTH_ITRF93.into(),
+                    ..Default::default()
+                },
+            }],
+        };
+        let as_dhall = set.to_dhall().unwrap();
+        assert!(as_dhall.contains("\"DSS65\""));
+
+        // Environment variable imports are still resolved when parsing a string.
+        let with_env = as_dhall.replace("\"DSS65\"", "(env:CARGO_MANIFEST_DIR as Text)");
+        let from_env = LocationDhallSet::from_dhall(&with_env).unwrap();
+        assert_eq!(
+            from_env.data[0].alias.as_deref(),
+            Some(env!("CARGO_MANIFEST_DIR"))
+        );
+
+        // A Dhall string is data rather than a configuration file on disk, so an import must
+        // not be able to pull the host's files into the parsed value nor reach the network.
+        let with_file = as_dhall.replace("\"DSS65\"", "(./Cargo.toml as Text)");
+        assert!(LocationDhallSet::from_dhall(&with_file).is_err());
+        let with_remote = as_dhall.replace("\"DSS65\"", "(https://example.com/alias as Text)");
+        assert!(LocationDhallSet::from_dhall(&with_remote).is_err());
     }
 }

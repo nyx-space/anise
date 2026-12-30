@@ -259,6 +259,9 @@ pub mod orientations {
     pub const IAU_EARTH: NaifId = 399;
     /// High fidelity Earth frame orientation by the NAIF, requires the "Earth high prec" BPC kernel
     pub const ITRF93: NaifId = 3000;
+    /// High fidelity Earth frame orientation in ITRF2020 using IAU 2006/2000A CIO-based theory (IERS Bulletin A `finals2000A`), requires an ITRF2020 BPC kernel.
+    /// Assigned in the 300xx Earth PCK ID range (parallel to Moon's 310xx) to avoid colliding with NAIF's ITRF93 (3000).
+    pub const ITRF20: NaifId = 30020;
     /// Low fidelity Moon frame orientation by the International Astronomical Union (IAU)
     pub const IAU_MOON: NaifId = 301;
     /// High fidelity Moon Mean Earth equator orientation frame (used for cartography), requires the Moon PA BPC kernel
@@ -270,8 +273,8 @@ pub mod orientations {
     /// High fidelity Moon Mean Earth orientation frame of the DE440 (used for cartography), requires the Moon PA BPC kernel moon_pa_de440_200625.bpc.
     pub const MOON_ME_DE440_ME421: NaifId = 31009;
     /// High fidelity Moon Principal Axes orientation frame of the DE421 (used for gravity field and mass concentrations), requires the Moon PA BPC kernel
-    pub const MOON_PA_DE421: NaifId = 31008;
-    /// High fidelity Moon Principal Axes orientation frame of the DE440 (used for gravity field and mass concentrations), requires the Moon PA BPC kernel moon_pa_de440_200625. Note that the ID is the same as the MOON_PA_DE421.
+    pub const MOON_PA_DE421: NaifId = 31006;
+    /// High fidelity Moon Principal Axes orientation frame of the DE440 (used for gravity field and mass concentrations), requires the Moon PA BPC kernel moon_pa_de440_200625.
     pub const MOON_PA_DE440: NaifId = 31008;
     pub const IAU_MARS: NaifId = 499;
     pub const IAU_JUPITER: NaifId = 599;
@@ -339,6 +342,7 @@ pub mod orientations {
             MOON_PA => Some("MOON_PA"),
             J2000 => Some("J2000"),
             ITRF93 => Some("ITRF93"),
+            ITRF20 => Some("ITRF20"),
             IAU_MARS => Some("IAU_MARS"),
             IAU_JUPITER => Some("IAU_JUPITER"),
             IAU_SATURN => Some("IAU_SATURN"),
@@ -374,6 +378,7 @@ pub mod orientations {
             "MOON_ME" => Ok(MOON_ME),
             "MOON_PA" => Ok(MOON_PA),
             "ITRF93" => Ok(ITRF93),
+            "ITRF20" | "ITRF2020" => Ok(ITRF20),
             "IAU_MARS" => Ok(IAU_MARS),
             "IAU_JUPITER" => Ok(IAU_JUPITER),
             "IAU_SATURN" => Ok(IAU_SATURN),
@@ -450,9 +455,9 @@ pub mod frames {
     pub const MOON_ME_DE440_ME421_FRAME: Frame = Frame::new(MOON, MOON_ME_DE440_ME421);
     /// High fidelity Moon Principal Axes body fixed frame (used for gravity field and mass concentrations), requires the Moon PA BPC kernel
     pub const MOON_PA_FRAME: Frame = Frame::new(MOON, MOON_PA);
-    /// High fidelity Moon Mean Earth equator body fixed frame (used for cartography), requires the Moon PA BPC kernel
+    /// High fidelity Moon Principal Axes body fixed frame (used for gravity field and mass concentrations), requires the Moon PA BPC kernel
     pub const MOON_PA_DE421_FRAME: Frame = Frame::new(MOON, MOON_PA_DE421);
-    /// High fidelity Moon Mean Earth equator body fixed frame (used for cartography), requires the Moon PA BPC kernel moon_pa_de440_200625. Note that the ID is the same as the MOON_PA_DE421.
+    /// High fidelity Moon Principal Axes body fixed frame (used for gravity field and mass concentrations), requires the Moon PA BPC kernel moon_pa_de440_200625.
     pub const MOON_PA_DE440_FRAME: Frame = Frame::new(MOON, MOON_PA_DE440);
     pub const IAU_MARS_FRAME: Frame = Frame::new(MARS, IAU_MARS);
     pub const IAU_JUPITER_FRAME: Frame = Frame::new(JUPITER, IAU_JUPITER);
@@ -462,6 +467,8 @@ pub mod frames {
 
     /// High fidelity Earth centered body fixed frame by the NAIF, requires the "Earth high prec" BPC kernel
     pub const EARTH_ITRF93: Frame = Frame::new(EARTH, ITRF93);
+    /// High fidelity Earth centered body fixed frame in ITRF2020 using IAU 2006/2000A CIO-based theory (IERS Bulletin A `finals2000A`), requires an ITRF2020 BPC kernel
+    pub const EARTH_ITRF20: Frame = Frame::new(EARTH, ITRF20);
 
     /// The Earth Mean of Date frame uses the IAU2006 Precession model.
     pub const EARTH_MOD_FRAME: Frame = Frame::new_inertial(EARTH, EARTH_MOD);
@@ -597,11 +604,11 @@ pub mod usual_planetary_constants {
     /// Mean angular velocity of the Moon in deg/s, computed from hifitime:
     /// ```py
     /// >>> moon_period = Unit.Day*27+Unit.Hour*7+Unit.Minute*43+Unit.Second*12
-    /// >>> tau/moon_period.to_seconds()
-    /// 2.661698975163682e-06
+    /// >>> 360/moon_period.to_seconds()
+    /// 0.0001525041176111755
     /// ```
     /// Source: <https://www.britannica.com/science/month#ref225844> via <https://en.wikipedia.org/w/index.php?title=Lunar_day&oldid=1180701337>
-    pub const MEAN_MOON_ANGULAR_VELOCITY_DEG_S: f64 = 2.661_698_975_163_682e-6;
+    pub const MEAN_MOON_ANGULAR_VELOCITY_DEG_S: f64 = 0.0001525041176111755;
 }
 
 #[cfg(test)]
@@ -667,8 +674,18 @@ mod constants_ut {
     }
 
     #[test]
+    fn mean_moon_angular_velocity() {
+        use crate::constants::usual_planetary_constants::MEAN_MOON_ANGULAR_VELOCITY_DEG_S;
+
+        // The IAU rotation rate of the Moon is 13.17635815 degrees per day.
+        assert!((MEAN_MOON_ANGULAR_VELOCITY_DEG_S * 86_400.0 - 13.176_358_15).abs() < 1e-5);
+    }
+
+    #[test]
     fn icrs_orientation_name_round_trip() {
-        use crate::constants::orientations::{ICRS, J2000, id_from_orientation_name};
+        use crate::constants::orientations::{
+            ICRS, ITRF20, ITRF93, J2000, id_from_orientation_name,
+        };
 
         assert_eq!(id_from_orientation_name("ICRS").unwrap(), ICRS);
         assert_eq!(id_from_orientation_name("GCRF").unwrap(), ICRS);
@@ -676,5 +693,11 @@ mod constants_ut {
 
         assert_eq!(id_from_orientation_name("J2000").unwrap(), J2000);
         assert_eq!(id_from_orientation_name("EME2000").unwrap(), J2000);
+
+        assert_eq!(orientation_name_from_id(ITRF93).unwrap(), "ITRF93");
+        assert_eq!(orientation_name_from_id(ITRF20).unwrap(), "ITRF20");
+        assert_eq!(id_from_orientation_name("ITRF93").unwrap(), ITRF93);
+        assert_eq!(id_from_orientation_name("ITRF20").unwrap(), ITRF20);
+        assert_eq!(id_from_orientation_name("ITRF2020").unwrap(), ITRF20);
     }
 }

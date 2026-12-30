@@ -25,7 +25,7 @@ pub use super::{Covariance, LocalFrame};
 /// An ephemeris record which can be inserted into an Ephemeris for export to SPICE BSP or CCSDS OEM.
 ///
 /// :type orbit: Orbit
-/// :type covar: Covariance
+/// :type covar: Covariance | None
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.astro", get_all))]
@@ -34,7 +34,7 @@ pub struct EphemerisRecord {
     /// :rtype: Orbit
     pub orbit: Orbit,
     /// Optional covariance associated with this orbit
-    /// :rtype: Covariance
+    /// :rtype: Covariance | None
     pub covar: Option<Covariance>,
 }
 
@@ -49,7 +49,7 @@ impl EphemerisRecord {
     /// Returns the covariance in the desired orbit local frame, or None if this record does not define a covariance.
     ///
     /// :type local_frame: LocalFrame
-    /// :rtype: Covariance
+    /// :rtype: Covariance | None
     pub fn covar_in_frame(
         &self,
         local_frame: LocalFrame,

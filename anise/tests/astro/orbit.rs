@@ -979,8 +979,43 @@ fn b_plane_davis(almanac: Almanac) {
         "turn angle to rp reciprocity failed"
     );
 
-    // The following is a regression test.
-    assert!(dbg!(orbit.hyperbolic_anomaly_deg().unwrap() - 149.610128737).abs() < 1e-9);
+    // The following is a regression test. This state is inbound, so the hyperbolic anomaly is negative.
+    assert!(dbg!(orbit.hyperbolic_anomaly_deg().unwrap() + 210.389871263).abs() < 1e-9);
+}
+
+#[rstest]
+fn hyperbolic_anomaly_is_not_wrapped(epoch: Epoch, frame: Frame) {
+    for ecc in [1.2, 1.5, 9.4] {
+        for ta_deg in [10.0, 45.0, 80.0] {
+            for inbound in [false, true] {
+                let mut orbit =
+                    Orbit::keplerian(-20_000.0, ecc, 30.0, 10.0, 20.0, ta_deg, epoch, frame);
+                if inbound {
+                    orbit.velocity_km_s = -orbit.velocity_km_s;
+                }
+
+                let h_rad = orbit.hyperbolic_anomaly_deg().unwrap().to_radians();
+                assert_eq!(h_rad < 0.0, inbound, "sign of H at ta = {ta_deg} deg");
+
+                // Hyperbolic conic equation: r = a (1 - e cosh(H))
+                let sma_km = orbit.sma_km().unwrap();
+                f64_eq_tol!(
+                    sma_km * (1.0 - ecc * h_rad.cosh()),
+                    orbit.rmag_km(),
+                    1e-9 * orbit.rmag_km(),
+                    format!("radius from H for ecc = {ecc} at ta = {ta_deg} deg")
+                );
+
+                // Hyperbolic Kepler equation: M = e sinh(H) - H
+                f64_eq_tol!(
+                    (ecc * h_rad.sinh() - h_rad).to_degrees(),
+                    orbit.ma_deg().unwrap(),
+                    1e-6,
+                    format!("mean anomaly from H for ecc = {ecc} at ta = {ta_deg} deg")
+                );
+            }
+        }
+    }
 }
 
 #[rstest]
@@ -1050,6 +1085,52 @@ fn misc_verif(almanac: Almanac) {
 
 fn create_orbit(sma_km: f64, ecc: f64, ta_deg: f64, epoch: Epoch, frame: Frame) -> Orbit {
     Orbit::keplerian(sma_km, ecc, 0.0, 0.0, 0.0, ta_deg, epoch, frame)
+}
+
+#[rstest]
+fn hyperbolic_inbound_true_anomaly_is_accepted(epoch: Epoch, frame: Frame) {
+    // The inbound leg of a hyperbola has a true anomaly in ]-nu_inf, 0[, which ta_deg reports in
+    // ]360 - nu_inf, 360[. Both forms must build, and the setters must work from an inbound state.
+    let sma_km: f64 = -5000.0;
+    let ecc: f64 = 2.0; // nu_inf = acos(-1/e) = 120 deg
+
+    for ta_deg in [-30.0, 330.0, -119.0] {
+        let orbit = Orbit::try_keplerian(sma_km, ecc, 10.0, 20.0, 30.0, ta_deg, epoch, frame);
+        assert!(orbit.is_ok(), "ta = {ta_deg}: {:?}", orbit.err());
+        let orbit = orbit.unwrap();
+        f64_eq!(orbit.ta_deg().unwrap(), between_0_360(ta_deg), "ta");
+        assert!(
+            orbit.radius_km.dot(&orbit.velocity_km_s) < 0.0,
+            "ta = {ta_deg} is not inbound"
+        );
+    }
+
+    // Past the asymptote is still rejected on both legs.
+    for ta_deg in [-121.0, 239.0, 121.0] {
+        let orbit = Orbit::try_keplerian(sma_km, ecc, 10.0, 20.0, 30.0, ta_deg, epoch, frame);
+        assert!(
+            matches!(orbit, Err(PhysicsError::HyperbolicTrueAnomaly { .. })),
+            "ta = {ta_deg}: {orbit:?}"
+        );
+    }
+
+    // Mirror an outbound state onto the inbound leg by reversing its velocity, as a Cartesian
+    // state would arrive from an ephemeris, and check the Keplerian setters work from it.
+    let outbound = Orbit::keplerian(sma_km, ecc, 10.0, 20.0, 30.0, 30.0, epoch, frame);
+    let r = outbound.radius_km;
+    let v = outbound.velocity_km_s;
+    let inbound = Orbit::new(r.x, r.y, r.z, -v.x, -v.y, -v.z, epoch, frame);
+    f64_eq!(inbound.ta_deg().unwrap(), 330.0, "inbound ta");
+
+    let incl = inbound.with_inc_deg(15.0).unwrap();
+    f64_eq!(incl.inc_deg().unwrap(), 15.0, "inc");
+    f64_eq!(incl.ta_deg().unwrap(), 330.0, "ta after with_inc_deg");
+
+    let sma = inbound.with_sma_km(-6000.0).unwrap();
+    f64_eq_tol!(sma.sma_km().unwrap(), -6000.0, 1e-6, "sma");
+
+    let moved = outbound.with_ta_deg(-30.0).unwrap();
+    f64_eq!(moved.ta_deg().unwrap(), 330.0, "with_ta_deg(-30)");
 }
 
 #[rstest]
@@ -1345,6 +1426,64 @@ fn val_hyperbolic_ma_partials_match_orbit(epoch: Epoch, frame: Frame) {
                         (wrt - finite_diff).abs() <= 1e-5 * finite_diff.abs().max(1.0),
                         "d(ma)/d(state[{i}]) for ecc = {ecc} at ta = {ta_deg} deg (inbound: {inbound}): got {wrt} want {finite_diff}"
                     );
+                }
+            }
+        }
+    }
+}
+
+/// On apsis or node aligned states, rounding can push the cosine used for the AoP, RAAN or true
+/// anomaly past +/-1. acos then returns NaN and the fallback must return 0 deg past +1 and 180 deg
+/// past -1.
+#[rstest]
+fn val_apsis_aligned_angles(epoch: Epoch, frame: Frame) {
+    for sma_km in [7_000.0, 12_345.6, 42_164.0] {
+        for ecc in [0.01, 0.1, 0.5, 0.9] {
+            for inc_deg in [28.5, 51.6, 98.7] {
+                for raan_deg in [0.0, 45.0, 180.0] {
+                    for aop_deg in [0.0, 180.0] {
+                        for ta_deg in [0.0, 180.0] {
+                            let orbit = Orbit::keplerian(
+                                sma_km, ecc, inc_deg, raan_deg, aop_deg, ta_deg, epoch, frame,
+                            );
+                            let case = format!(
+                                "sma = {sma_km}, ecc = {ecc}, inc = {inc_deg}, raan = {raan_deg}, aop = {aop_deg}, ta = {ta_deg}"
+                            );
+                            f64_eq_tol!(
+                                between_pm_180(orbit.aop_deg().unwrap() - aop_deg),
+                                0.0,
+                                1e-3,
+                                format!("aop for {case}")
+                            );
+                            f64_eq_tol!(
+                                between_pm_180(orbit.raan_deg().unwrap() - raan_deg),
+                                0.0,
+                                1e-3,
+                                format!("raan for {case}")
+                            );
+
+                            #[cfg(feature = "analysis")]
+                            {
+                                use anise::analysis::prelude::OrbitalElement;
+                                use anise::astro::orbit_gradient::OrbitGrad;
+
+                                let grad = OrbitGrad::from(orbit);
+                                for (oe, expected_deg) in [
+                                    (OrbitalElement::AoP, aop_deg),
+                                    (OrbitalElement::RAAN, raan_deg),
+                                    (OrbitalElement::TrueAnomaly, ta_deg),
+                                ] {
+                                    let got_deg = grad.partial_for(oe).unwrap().real();
+                                    f64_eq_tol!(
+                                        between_pm_180(got_deg - expected_deg),
+                                        0.0,
+                                        1e-3,
+                                        format!("{oe:?} partials for {case}")
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

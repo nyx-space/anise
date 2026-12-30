@@ -35,6 +35,12 @@ use pyo3::prelude::*;
 use pyo3::types::PyType;
 
 /// A single maneuver as described in a CCSDS OPM.
+///
+/// :type epoch_ignition: Epoch
+/// :type duration: Duration
+/// :type delta_mass_kg: float
+/// :type ref_frame: LocalFrame
+/// :type delta_v_km_s: numpy.ndarray
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object, module = "anise.astro"))]
 pub struct Maneuver {
@@ -51,6 +57,8 @@ pub struct Maneuver {
 }
 
 /// A CCSDS Orbit Parameter Message (OPM): a single state vector
+///
+/// :type orbit: Orbit
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object, module = "anise.astro"))]
 pub struct Opm {
@@ -191,11 +199,7 @@ impl Opm {
 
         // Covariance
         if let Some(cov) = &self.covariance {
-            let cov_frame = match cov.local_frame {
-                LocalFrame::Inertial => "EME2000",
-                LocalFrame::RIC | LocalFrame::RCN => "RTN",
-                LocalFrame::VNC => "TNW",
-            };
+            let cov_frame = cov.local_frame.ccsds_token("EME2000");
             writeln!(writer, "\nCOMMENT Covariance").map_err(err_hdlr)?;
             writeln!(writer, "COV_REF_FRAME = {cov_frame}").map_err(err_hdlr)?;
             for (kw, row, col) in COV_KEYS {
@@ -205,11 +209,7 @@ impl Opm {
 
         // Maneuvers
         for man in &self.maneuvers {
-            let ref_frame = match man.ref_frame {
-                LocalFrame::Inertial => "EME2000",
-                LocalFrame::RIC | LocalFrame::RCN => "RTN",
-                LocalFrame::VNC => "TNW",
-            };
+            let ref_frame = man.ref_frame.ccsds_token("EME2000");
             writeln!(writer, "\nCOMMENT Maneuver").map_err(err_hdlr)?;
             writeln!(
                 writer,
@@ -500,15 +500,12 @@ fn cov_index(key: &str) -> Option<(usize, usize)> {
 /// Maps a CCSDS reference-frame token (covariance or maneuver) to an ANISE [LocalFrame], erroring
 /// on an unsupported token as the OEM parser does.
 fn local_frame_from_token(token: &str, lno: usize) -> Result<LocalFrame, EphemerisError> {
-    match token {
-        "EME2000" | "ICRF" | "J2000" => Ok(LocalFrame::Inertial),
-        "RSW" | "RTN" => Ok(LocalFrame::RIC),
-        "TNW" => Ok(LocalFrame::VNC),
-        _ => Err(EphemerisError::OPMParsingError {
-            lno,
-            details: format!("unsupported reference frame `{token}`"),
-        }),
+    if matches!(token, "EME2000" | "ICRF" | "J2000") {
+        return Ok(LocalFrame::Inertial);
     }
+    token
+        .parse()
+        .map_err(|details| EphemerisError::OPMParsingError { lno, details })
 }
 
 /// Accumulates the fields of a single maneuver block, started by its mandatory ignition epoch.
@@ -705,45 +702,45 @@ impl Opm {
         self.orbit = orbit;
     }
 
-    /// :rtype: Covariance
+    /// :rtype: Covariance | None
     #[getter]
     fn get_covariance(&self) -> Option<Covariance> {
         self.covariance
     }
-    /// :type covariance: Covariance
+    /// :type covariance: Covariance | None
     #[setter]
     fn set_covariance(&mut self, covariance: Option<Covariance>) {
         self.covariance = covariance;
     }
 
-    /// :rtype: Mass
+    /// :rtype: Mass | None
     #[getter]
     fn get_mass(&self) -> Option<Mass> {
         self.spacecraft_data.mass
     }
-    /// :type mass: Mass
+    /// :type mass: Mass | None
     #[setter]
     fn set_mass(&mut self, mass: Option<Mass>) {
         self.spacecraft_data.mass = mass;
     }
 
-    /// :rtype: SRPData
+    /// :rtype: SRPData | None
     #[getter]
     fn get_srp_data(&self) -> Option<SRPData> {
         self.spacecraft_data.srp_data
     }
-    /// :type srp_data: SRPData
+    /// :type srp_data: SRPData | None
     #[setter]
     fn set_srp_data(&mut self, srp_data: Option<SRPData>) {
         self.spacecraft_data.srp_data = srp_data;
     }
 
-    /// :rtype: DragData
+    /// :rtype: DragData | None
     #[getter]
     fn get_drag_data(&self) -> Option<DragData> {
         self.spacecraft_data.drag_data
     }
-    /// :type drag_data: DragData
+    /// :type drag_data: DragData | None
     #[setter]
     fn set_drag_data(&mut self, drag_data: Option<DragData>) {
         self.spacecraft_data.drag_data = drag_data;

@@ -11,10 +11,11 @@
 use super::file_record::FileRecordError;
 use super::{
     DAFError, DecodingNameSnafu, DecodingSummarySnafu, FileRecordSnafu, NAIFDataSet, NAIFRecord,
-    NAIFSummaryRecord,
+    NAIFSummaryRecord, convert_daf_endianness,
 };
 pub use super::{FileRecord, NameRecord, SummaryRecord};
 use crate::errors::{DecodingError, InputOutputError};
+use crate::naif::Endian;
 use crate::naif::daf::DecodingDataSnafu;
 use crate::{DBL_SIZE, errors::IntegrityError};
 use bytes::{Bytes, BytesMut};
@@ -22,32 +23,33 @@ use core::fmt::Debug;
 use core::hash::Hash;
 use core::ops::Deref;
 use hifitime::{Epoch, Unit};
-use log::error;
+use log::{error, warn};
 use snafu::ResultExt;
 use std::collections::{HashMap, HashSet};
-
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
 use zerocopy::IntoBytes;
 use zerocopy::{FromBytes, Ref};
 
-macro_rules! io_imports {
-    () => {
-        use std::fs::File;
-        use std::io::Write;
-        use std::path::Path;
-    };
-}
+pub type DAF<R> = GenericDAF<R, Bytes>;
+pub type MutDAF<R> = GenericDAF<R, BytesMut>;
 
-io_imports!();
+pub trait MutKind: Deref<Target = [u8]> {}
+impl MutKind for Bytes {}
+impl MutKind for BytesMut {}
 
 pub(crate) const RCRD_LEN: usize = 1024;
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct DAF<R: NAIFSummaryRecord> {
-    pub bytes: BytesMut,
+pub struct GenericDAF<R: NAIFSummaryRecord, B: MutKind> {
+    pub bytes: B,
     pub file_record: FileRecord,
     /// CRC32 field enables memory scrubbing, reducing memory errors in a radiation-laden environment.
     pub crc32: Option<u32>,
     /// Index of the NAIF ID to its summary record only if all of the summaries for this ID are chronologically ordered. Enables binary search for that ID.
     pub index: HashMap<i32, Vec<(R, Option<usize>, usize)>>,
+    /// True when every non-empty summary ID in the DAF is chronologically ordered and present in `index`.
+    pub(crate) index_complete: bool,
 }
 
 /// Reads and parses the file record from the DAF bytes.
@@ -78,128 +80,7 @@ fn file_record<R: NAIFSummaryRecord>(bytes: &[u8]) -> Result<FileRecord, DAFErro
     Ok(file_record)
 }
 
-impl<R: NAIFSummaryRecord> DAF<R> {
-    /// Parse the provided bytes as a SPICE Double Array File.
-    ///
-    /// # DAF File Structure
-    /// A DAF is composed of three main parts:
-    /// 1.  **File Record:** The first record (1024 bytes) of the file. It contains metadata about the file, such as the endianness, the number of records, and pointers to the other sections.
-    /// 2.  **Comment Area:** An optional area for storing comments.
-    /// 3.  **Summary/Name Records and Data:** The remaining records contain the summary records, name records, and the actual data arrays. The file record contains pointers to the start of these sections.
-    ///
-    /// # Parsing Process
-    /// 1.  The entire file is read into a `Bytes` object.
-    /// 2.  The CRC32 checksum of the bytes is computed.
-    /// 3.  The `file_record` and `name_record` are parsed to ensure the file is a valid DAF.
-    pub fn parse<B: Deref<Target = [u8]>>(bytes: B) -> Result<Self, DAFError> {
-        // Parse file record once.
-        let mut me = Self {
-            file_record: file_record::<R>(&bytes[..])?,
-            bytes: BytesMut::from(&bytes[..]),
-            crc32: None,
-            index: HashMap::new(),
-        };
-        // Check that the file record and name record can be parsed successfully.
-        // This validates that the file is a DAF and that the endianness is correct.
-        // me.file_record()?;
-        // Ensure tha twe can parse the first name record.
-        me.name_record(None)?;
-        // Build the index for all of the NAIF IDs which are ordered in the file.
-        let mut index: HashMap<i32, Vec<(R, Option<usize>, usize)>> = HashMap::new();
-        let mut unsorted = HashSet::new();
-        let mut visited_summary_records = HashSet::new();
-        let mut blk_idx = None;
-        loop {
-            let current_idx = blk_idx.unwrap_or(me.file_record.fwrd_idx());
-            if !visited_summary_records.insert(current_idx) {
-                return Err(DAFError::DecodingSummary {
-                    kind: R::NAME,
-                    source: DecodingError::Integrity {
-                        source: IntegrityError::InvalidValue {
-                            dataset: R::NAME,
-                            variable: "summary record index",
-                            value: current_idx as f64,
-                            reason: "because it appears more than once in the summary chain",
-                        },
-                    },
-                });
-            }
-
-            for (summary_idx, cur_sum) in me.data_summaries(blk_idx)?.iter().enumerate() {
-                // A summary record is physically padded to its fixed record size.
-                // Do not index those empty slots: their default ID is zero and can
-                // otherwise displace a valid, chronologically ordered ID 0 segment.
-                if cur_sum.is_empty() {
-                    continue;
-                }
-                if let Some(prev_summaries) = index.get_mut(&cur_sum.id()) {
-                    let prev_sum: &R =
-                        &prev_summaries.last().expect("there must be at least one").0;
-                    if prev_sum.end_epoch() > cur_sum.start_epoch() {
-                        // This index is not sorted because the previous summary starts before the current one, and we're iterating linerarly.
-                        index.remove(&cur_sum.id());
-                        unsorted.insert(cur_sum.id());
-                    } else {
-                        // Append this summary to the index.
-                        prev_summaries.push((*cur_sum, blk_idx, summary_idx));
-                    }
-                } else if !unsorted.contains(&cur_sum.id()) {
-                    index.insert(cur_sum.id(), vec![(*cur_sum, blk_idx, summary_idx)]);
-                }
-            }
-            let summary = me.daf_summary(blk_idx)?;
-            if summary.is_final_record() || summary.is_corrupt() {
-                break;
-            } else {
-                blk_idx = Some(summary.next_record());
-            }
-        }
-
-        me.index = index;
-
-        Ok(me)
-    }
-
-    /// Parse the DAF only if the CRC32 checksum of the data is valid
-    pub fn check_then_parse<B: Deref<Target = [u8]>>(
-        bytes: B,
-        expected: u32,
-    ) -> Result<Self, DAFError> {
-        let computed = crc32fast::hash(&bytes);
-        if computed != expected {
-            return Err(DAFError::DAFIntegrity {
-                source: IntegrityError::ChecksumInvalid {
-                    expected: Some(expected),
-                    computed,
-                },
-            });
-        }
-
-        let mut me = Self::parse(bytes)?;
-        me.crc32 = Some(computed);
-        Ok(me)
-    }
-
-    /// Loads the provided path in heap and parse.
-    pub fn load(path: &str) -> Result<Self, DAFError> {
-        let bytes = match std::fs::read(path) {
-            Err(e) => {
-                return Err(DAFError::IO {
-                    action: format!("loading {path:?}"),
-                    source: InputOutputError::IOError { kind: e.kind() },
-                });
-            }
-            Ok(bytes) => BytesMut::from(&bytes[..]),
-        };
-
-        Self::parse(bytes)
-    }
-
-    /// Parse the provided static byte array as a SPICE Double Array File
-    pub fn from_static<B: Deref<Target = [u8]>>(bytes: &'static B) -> Result<Self, DAFError> {
-        Self::parse(Bytes::from_static(bytes))
-    }
-
+impl<R: NAIFSummaryRecord, B: MutKind> GenericDAF<R, B> {
     /// Compute the CRC32 of the underlying bytes
     pub fn crc32(&self) -> u32 {
         crc32fast::hash(&self.bytes)
@@ -290,7 +171,7 @@ impl<R: NAIFSummaryRecord> DAF<R> {
     }
 
     /// Parses and returns a slice of the data summaries, starting at the provided idx (1-index!) or at the file record's forward index if no index provided.
-    /// The summaries are located in the same record as the DAF summary.
+    /// The summaries are located in the same record as the DAF summary. This function will check that each summary is valid.
     pub fn data_summaries(&self, idx: Option<usize>) -> Result<&[R], DAFError> {
         if self.file_record()?.is_empty() {
             return Err(DAFError::FileRecord {
@@ -468,6 +349,13 @@ impl<R: NAIFSummaryRecord> DAF<R> {
                     })
                 }
             }
+        } else if self.index_complete {
+            // Skip the slow looping if we know all of the summaries were ordered.
+            Err(DAFError::InterpolationDataErrorFromId {
+                kind: R::NAME,
+                id,
+                epoch: Epoch::from_et_seconds(epoch_et_s),
+            })
         } else {
             // NOTE: We iterate through the whole summary because a specific NAIF ID may be repeated in the summary for different valid epochs
             // so we can't just call `summary_from_id`.
@@ -538,8 +426,17 @@ impl<R: NAIFSummaryRecord> DAF<R> {
                     kind: S::DATASET_NAME,
                 })?;
 
+        self.data_from_summary(this_summary, idx)
+    }
+
+    /// Retrieves the data associated with an already-resolved summary record without re-reading the summary block.
+    pub(crate) fn data_from_summary<'a, S: NAIFDataSet<'a>>(
+        &'a self,
+        this_summary: &R,
+        idx: usize,
+    ) -> Result<S, DAFError> {
         // Grab the data in native endianness
-        if self.file_record()?.is_empty() || this_summary.is_empty() {
+        if self.file_record.is_empty() || this_summary.is_empty() {
             return Err(DAFError::FileRecord {
                 kind: R::NAME,
                 source: FileRecordError::EmptyRecord,
@@ -727,12 +624,178 @@ impl<R: NAIFSummaryRecord> DAF<R> {
     }
 
     /// Returns an iterator over all summary data blocks.
-    pub fn iter_summary_blocks<'a>(&'a self) -> DafBlockIterator<'a, R> {
+    pub fn iter_summary_blocks<'a>(&'a self) -> DafBlockIterator<'a, R, B> {
         // Initialize with the first record pointer
         let start = self.file_record().map(|f| f.fwrd_idx()).unwrap_or(0);
         DafBlockIterator {
             daf: self,
             next_idx: if start > 0 { Some(start) } else { None },
+        }
+    }
+}
+
+impl<R: NAIFSummaryRecord> DAF<R> {
+    /// Parse the provided bytes as a SPICE Double Array File.
+    ///
+    /// # DAF File Structure
+    /// A DAF is composed of three main parts:
+    /// 1. **File Record:** The first record (1024 bytes) of the file. It contains metadata about the file, such as the endianness, the number of records, and pointers to the other sections.
+    /// 2. **Comment Area:** An optional area for storing comments.
+    /// 3. **Summary/Name Records and Data:** The remaining records contain the summary records, name records, and the actual data arrays. The file record contains pointers to the start of these sections.
+    /// # Parsing Process
+    /// 1. Read the file record and convert foreign IEEE data to native byte order (require memory allocations). Conversion changes the underlying bytes and their CRC32.
+    /// 2. Check the first name record and build the segment index.
+    pub fn parse(bytes: Bytes) -> Result<Self, DAFError> {
+        Self::parse_with_crc(bytes, None)
+    }
+
+    fn parse_with_crc(mut bytes: Bytes, mut crc32: Option<u32>) -> Result<Self, DAFError> {
+        let file_record = match file_record::<R>(&bytes) {
+            Err(DAFError::FileRecord {
+                source: FileRecordError::WrongEndian,
+                ..
+            }) => {
+                bytes = convert_daf_endianness(&bytes, Endian::u64_native())?.into();
+                warn!(
+                    "DAF converted to native byte order. Its in-memory CRC32 differs from the file CRC32."
+                );
+                // Scrubbing checks the bytes that remain in memory.
+                if crc32.is_some() {
+                    crc32 = Some(crc32fast::hash(&bytes));
+                }
+                file_record::<R>(&bytes)?
+            }
+            result => result?,
+        };
+        let mut me = Self {
+            file_record,
+            bytes,
+            crc32,
+            index: HashMap::new(),
+            index_complete: false,
+        };
+        // Ensure that we can parse the first name record.
+        me.name_record(None)?;
+        // Build the index for all of the NAIF IDs which are ordered in the file.
+        let mut index: HashMap<i32, Vec<(R, Option<usize>, usize)>> = HashMap::new();
+        let mut unsorted = HashSet::new();
+        let mut visited_summary_records = HashSet::new();
+        let mut blk_idx = None;
+        loop {
+            let current_idx = blk_idx.unwrap_or(me.file_record.fwrd_idx());
+            if !visited_summary_records.insert(current_idx) {
+                return Err(DAFError::DecodingSummary {
+                    kind: R::NAME,
+                    source: DecodingError::Integrity {
+                        source: IntegrityError::InvalidValue {
+                            dataset: R::NAME,
+                            variable: "summary record index",
+                            value: current_idx as f64,
+                            reason: "because it appears more than once in the summary chain",
+                        },
+                    },
+                });
+            }
+
+            for (summary_idx, cur_sum) in me.data_summaries(blk_idx)?.iter().enumerate() {
+                // A summary record is physically padded to its fixed record size.
+                // Do not index those empty slots: their default ID is zero and can
+                // otherwise displace a valid, chronologically ordered ID 0 segment.
+                if cur_sum.is_empty() {
+                    continue;
+                }
+                if let Some(prev_summaries) = index.get_mut(&cur_sum.id()) {
+                    let prev_sum: &R =
+                        &prev_summaries.last().expect("there must be at least one").0;
+                    if prev_sum.end_epoch() > cur_sum.start_epoch() {
+                        // This index is not sorted because the previous summary starts before the current one, and we're iterating linerarly.
+                        index.remove(&cur_sum.id());
+                        unsorted.insert(cur_sum.id());
+                    } else {
+                        // Append this summary to the index.
+                        prev_summaries.push((*cur_sum, blk_idx, summary_idx));
+                    }
+                } else if !unsorted.contains(&cur_sum.id()) {
+                    index.insert(cur_sum.id(), vec![(*cur_sum, blk_idx, summary_idx)]);
+                }
+            }
+            let summary = me.daf_summary(blk_idx)?;
+            if summary.is_final_record() || summary.is_corrupt() {
+                break;
+            } else {
+                blk_idx = Some(summary.next_record());
+            }
+        }
+
+        me.index = index;
+        me.index_complete = unsorted.is_empty();
+
+        Ok(me)
+    }
+
+    /// Verify the supplied bytes against the expected CRC32 before parsing.
+    ///
+    /// After byte-order conversion, scrubbing uses the CRC32 of the converted bytes.
+    pub fn check_then_parse(bytes: Bytes, expected: u32) -> Result<Self, DAFError> {
+        let computed = crc32fast::hash(&bytes);
+        if computed != expected {
+            return Err(DAFError::DAFIntegrity {
+                source: IntegrityError::ChecksumInvalid {
+                    expected: Some(expected),
+                    computed,
+                },
+            });
+        }
+
+        Self::parse_with_crc(bytes, Some(computed))
+    }
+
+    /// Loads the provided path on the heap and parse.
+    /// NOTE: DAF files loaded this way will always be loaded as read-only first
+    /// and you will need to call [to_mutable] to edit these files.
+    pub fn load(path: &str) -> Result<Self, DAFError> {
+        let bytes = match std::fs::read(path) {
+            Err(e) => {
+                return Err(DAFError::IO {
+                    action: format!("loading {path:?}"),
+                    source: InputOutputError::IOError { kind: e.kind() },
+                });
+            }
+            Ok(bytes) => Bytes::from(bytes),
+        };
+
+        Self::parse(bytes)
+    }
+
+    /// Load a DAF if the file's CRC32 matches the expected value.
+    pub fn load_with_check(path: &str, expected: u32) -> Result<Self, DAFError> {
+        let bytes = match std::fs::read(path) {
+            Err(e) => {
+                return Err(DAFError::IO {
+                    action: format!("loading {path:?}"),
+                    source: InputOutputError::IOError { kind: e.kind() },
+                });
+            }
+            Ok(bytes) => Bytes::from(bytes),
+        };
+
+        Self::check_then_parse(bytes, expected)
+    }
+    /// Parse the provided static byte array as a SPICE Double Array File
+    pub fn from_static(bytes: &'static [u8]) -> Result<Self, DAFError> {
+        Self::parse(Bytes::from_static(bytes))
+    }
+
+    /// Copies the underlying bytes of this DAF into a MutDAF, enabling modification of the DAF.
+    pub fn to_mutable(self) -> MutDAF<R> {
+        let mut bytes = BytesMut::with_capacity(0);
+        bytes.extend_from_slice(&self.bytes);
+        MutDAF {
+            bytes,
+            file_record: self.file_record,
+            crc32: self.crc32,
+            index: self.index,
+            index_complete: false,
         }
     }
 }
@@ -744,12 +807,12 @@ impl<R: NAIFSummaryRecord> Hash for DAF<R> {
     }
 }
 
-pub struct DafBlockIterator<'a, R: NAIFSummaryRecord> {
-    daf: &'a DAF<R>,
+pub struct DafBlockIterator<'a, R: NAIFSummaryRecord, B: MutKind> {
+    daf: &'a GenericDAF<R, B>,
     next_idx: Option<usize>,
 }
 
-impl<'a, R: NAIFSummaryRecord> Iterator for DafBlockIterator<'a, R> {
+impl<'a, R: NAIFSummaryRecord, B: MutKind> Iterator for DafBlockIterator<'a, R, B> {
     // Yields the slice of summaries for the current block
     type Item = Result<&'a [R], DAFError>;
 
@@ -797,11 +860,7 @@ mod daf_ut {
 
     use crate::{
         errors::{DecodingError, IntegrityError},
-        file2heap,
-        naif::{
-            BPC,
-            daf::{DAFError, datatypes::HermiteSetType13, file_record::FileRecordError},
-        },
+        naif::daf::{DAFError, datatypes::HermiteSetType13},
         prelude::SPK,
     };
 
@@ -811,10 +870,7 @@ mod daf_ut {
         let nominal_crc = traj.crc32();
 
         assert_eq!(
-            SPK::check_then_parse(
-                file2heap!("../data/gmat-hermite.bsp").unwrap(),
-                nominal_crc + 1
-            ),
+            SPK::load_with_check("../data/gmat-hermite.bsp", nominal_crc + 1),
             Err(DAFError::DAFIntegrity {
                 source: IntegrityError::ChecksumInvalid {
                     expected: Some(nominal_crc + 1),
@@ -870,20 +926,67 @@ mod daf_ut {
 
     #[test]
     fn load_big_endian() {
-        // Ensure this fails
-        assert_eq!(
-            SPK::load("../data/gmat-hermite-big-endian.bsp"),
-            Err(DAFError::FileRecord {
-                kind: "SPKSummaryRecord",
-                source: FileRecordError::WrongEndian
-            })
+        let daf = SPK::load("../data/gmat-hermite-big-endian.bsp").unwrap();
+        assert!(
+            daf.data_from_name::<HermiteSetType13>("SPK_SEGMENT")
+                .is_ok()
         );
+    }
 
-        // Now ensure the error is correctly printed
-        if let Err(e) = BPC::load("../data/gmat-hermite-big-endian.bsp") {
-            assert_eq!(
-                format!("{e}"),
-                "DAF/BPCSummaryRecord: file record issue: endian of file does not match the endian order of the machine".to_string()
+    #[test]
+    fn gh282_foreign_file_crc32() {
+        use crate::naif::{BPC, Endian, daf::convert_daf_endianness};
+
+        let native = BPC::load("../data/earth_2025_250826_2125_predict.bpc").unwrap();
+        for order in [Endian::Little, Endian::Big] {
+            let bytes = bytes::Bytes::from(convert_daf_endianness(&native.bytes, order).unwrap());
+            let file_crc = crc32fast::hash(&bytes);
+            if order != Endian::u64_native() {
+                assert!(matches!(
+                    BPC::check_then_parse(bytes.clone(), native.crc32()),
+                    Err(DAFError::DAFIntegrity {
+                        source: IntegrityError::ChecksumInvalid { .. }
+                    })
+                ));
+            }
+            let checked = BPC::check_then_parse(bytes, file_crc).unwrap();
+            assert!(checked.bytes == native.bytes);
+            checked.scrub().unwrap();
+
+            let mut changed = checked.to_mutable();
+            changed.bytes[0] ^= 1;
+            assert!(changed.scrub().is_err());
+        }
+    }
+
+    #[test]
+    fn reject_invalid_daf_layouts() {
+        use crate::naif::{Endian, daf::convert_daf_endianness};
+        use zerocopy::IntoBytes;
+
+        let spk = SPK::load("../data/gmat-hermite.bsp").unwrap();
+        let first = f64::from(spk.file_record.forward);
+        let summary = (spk.file_record.fwrd_idx() - 1) * super::RCRD_LEN;
+        let wrong_last = spk.file_record.backward + 1;
+        let start = summary + 56; // First segment's start address.
+        assert!(convert_daf_endianness(&spk.bytes[..512], Endian::Big).is_err());
+
+        // Change one field at a time in an otherwise valid SPK.
+        for (offset, value) in [
+            (8, 3u32.as_bytes()),              // Wrong number of doubles
+            (76, 0u32.as_bytes()),             // Missing first summary
+            (80, wrong_last.as_bytes()),       // Wrong last summary
+            (summary, first.as_bytes()),       // Circular chain
+            (summary + 8, first.as_bytes()),   // Previous record on the first summary
+            (summary + 16, 0.5f64.as_bytes()), // Fractional count
+            (start, 0u32.as_bytes()),          // Addresses begin at one
+            (start, 1u32.as_bytes()),          // Overlaps the file record
+        ] {
+            let mut bytes = spk.bytes.to_vec();
+            bytes[offset..offset + value.len()].copy_from_slice(value);
+            assert!(
+                convert_daf_endianness(&bytes, Endian::Big).is_err(),
+                "offset {offset}"
             );
         }
     }
@@ -903,7 +1006,7 @@ mod daf_ut {
         bytes.extend_from_slice(file_record.as_bytes());
         bytes.resize(1024 * 3, 0);
 
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
         // Before the guard in num_entries this divided 1024 by zero and panicked.
         // HermiteSetType13 does not implement Debug, so we cannot assert_eq the result.
         match daf.data_from_name::<crate::naif::daf::datatypes::HermiteSetType13>("anything") {
@@ -935,7 +1038,7 @@ mod daf_ut {
         bytes[name_rcrd..name_rcrd + super::RCRD_LEN].fill(b' ');
         bytes[name_rcrd + 30 * 16..name_rcrd + 30 * 16 + 4].copy_from_slice(b"BOOM");
 
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
         // Before the guard this indexed the 25 summaries with entry 30 and panicked.
         match daf.summary_from_name("BOOM") {
             Err(DAFError::InvalidIndex { idx, .. }) => assert_eq!(idx, 30),
@@ -985,18 +1088,18 @@ mod daf_ut {
         // each one is looked up with the file record's own summary size: an `nd` that makes an
         // entry larger than the 1024 byte name record used to slice past it.
         let bytes = craft(200, 6);
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
         assert!(daf.describe().contains("MALFORMED NAME"));
 
         // An `nd` of u32::MAX used to overflow the addition in summary_size itself.
         let bytes = craft(u32::MAX, 6);
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
         assert!(daf.describe().contains("MALFORMED NAME"));
 
         // A zero summary size makes every entry zero bytes wide, so any index would otherwise
         // resolve to an empty range and be reported as a valid, blank name.
         let bytes = craft(0, 0);
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
         assert!(daf.describe().contains("MALFORMED NAME"));
     }
 
@@ -1018,7 +1121,7 @@ mod daf_ut {
 
         // Before the guard in daf_summary/data_summaries this subtraction
         // underflowed and panicked while building the index during parse.
-        match super::DAF::<SPKSummaryRecord>::parse(&bytes[..]) {
+        match super::DAF::<SPKSummaryRecord>::parse(bytes.into()) {
             Err(DAFError::DecodingSummary { .. }) => {}
             Ok(_) => panic!("unexpected success for a zero forward pointer"),
             Err(e) => panic!("unexpected error: {e}"),
@@ -1064,7 +1167,7 @@ mod daf_ut {
         bytes.extend(summary_record);
         bytes.extend(vec![0u8; 1024]);
 
-        match super::DAF::<SPKSummaryRecord>::parse(&bytes[..]) {
+        match super::DAF::<SPKSummaryRecord>::parse(bytes.into()) {
             Err(DAFError::DecodingSummary { .. }) => {}
             Ok(_) => panic!("unexpected success for an oversized next-record pointer"),
             Err(e) => panic!("unexpected error: {e}"),
@@ -1110,16 +1213,17 @@ mod daf_ut {
         bytes.extend(summary_record);
         bytes.extend(vec![0u8; 1024]);
 
-        match super::DAF::<SPKSummaryRecord>::parse(&bytes[..]) {
+        let mut valid = bytes.clone();
+
+        match super::DAF::<SPKSummaryRecord>::parse(bytes.into()) {
             Err(DAFError::DecodingSummary { .. }) => {}
             Ok(_) => panic!("unexpected success for an oversized next-record pointer"),
             Err(e) => panic!("unexpected error: {e}"),
         }
 
         // daf_summary takes the same pointer when walking the chain.
-        let mut valid = bytes.clone();
         valid[1024..1032].copy_from_slice(0.0_f64.as_bytes());
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&valid[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(valid.into()).unwrap();
         assert!(matches!(
             daf.daf_summary(Some(1 << 54)),
             Err(DAFError::DecodingSummary { .. })
@@ -1165,7 +1269,7 @@ mod daf_ut {
         // Name record (record 3).
         bytes.extend(vec![0u8; 1024]);
 
-        match super::DAF::<SPKSummaryRecord>::parse(&bytes[..]) {
+        match super::DAF::<SPKSummaryRecord>::parse(bytes.into()) {
             Err(DAFError::DecodingSummary {
                 source:
                     DecodingError::Integrity {
@@ -1222,7 +1326,7 @@ mod daf_ut {
         // Name record (record 3).
         bytes.extend(vec![0u8; 1024]);
 
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
         // Before the guard this subtracted 1 from a zero start index and panicked.
         match daf.nth_data::<crate::naif::daf::datatypes::HermiteSetType13>(None, 0) {
             Err(DAFError::DecodingData { .. }) => {}
@@ -1267,7 +1371,7 @@ mod daf_ut {
         // Add Name Record (Rec 4) just in case
         bytes.extend(vec![0u8; 1024]);
 
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
 
         let comments = daf.comments().unwrap();
 
@@ -1301,7 +1405,7 @@ mod daf_ut {
         bytes.resize(1024, 0);
         bytes.extend(vec![0u8; 1024 * 3]);
 
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
 
         let tmp = std::env::temp_dir().join("anise_persist_bad_forward.bsp");
         match daf.persist(&tmp) {
@@ -1354,7 +1458,7 @@ mod daf_ut {
         // Name record (record 3).
         bytes.extend(vec![0u8; 1024]);
 
-        let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+        let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.clone().into()).unwrap();
 
         // The chain holds a single block, so the iterator must stop after it.
         assert_eq!(daf.iter_summary_blocks().take(4).count(), 1);
@@ -1362,7 +1466,7 @@ mod daf_ut {
         // The lookups used to spin forever, so run them on a thread with a deadline.
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let daf = super::DAF::<SPKSummaryRecord>::parse(&bytes[..]).unwrap();
+            let daf = super::DAF::<SPKSummaryRecord>::parse(bytes.into()).unwrap();
             let by_id = daf.summary_from_id(123).is_err();
             let by_name = daf.summary_from_name("nope").is_err();
             let by_epoch = daf.summary_from_id_at_epoch(123, 0.0).is_err();

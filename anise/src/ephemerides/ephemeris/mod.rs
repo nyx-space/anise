@@ -13,7 +13,7 @@ use crate::ephemerides::EphemInterpolationSnafu;
 use crate::errors::{AlmanacError, AlmanacPhysicsSnafu, OrientationSnafu};
 use crate::frames::Frame;
 use crate::math::Vector6;
-use crate::math::interpolation::{InterpolationError, hermite_eval, lagrange_eval};
+use crate::math::interpolation::{InterpolationError, hermite_eval_state, lagrange_eval_state};
 pub use crate::naif::daf::data_types::DataType;
 use crate::prelude::{Almanac, Orbit};
 use core::fmt;
@@ -42,7 +42,7 @@ pub use record::EphemerisRecord;
 /// In Python if you need to build an ephemeris with covariance, initialize with an empty list of
 /// orbit instances and then insert each EphemerisRecord with covariance.
 ///
-/// :type orbit_list: list
+/// :type orbit_list: list[Orbit]
 /// :type object_id: str
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
@@ -60,6 +60,8 @@ pub struct EphemerisSegment {
     pub useable_start: Option<Epoch>,
     pub useable_end: Option<Epoch>,
     pub state_data: BTreeMap<Epoch, EphemerisRecord>,
+    /// OEM ephemeris data comments, one line per entry without the `COMMENT` prefix.
+    pub comments: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -71,6 +73,7 @@ struct EphemerisSegmentView<'a> {
     useable_start: Epoch,
     useable_end: Epoch,
     state_data: &'a BTreeMap<Epoch, EphemerisRecord>,
+    comments: &'a [String],
 }
 
 impl EphemerisSegment {
@@ -81,6 +84,7 @@ impl EphemerisSegment {
             useable_start: None,
             useable_end: None,
             state_data: BTreeMap::new(),
+            comments: Vec::new(),
         }
     }
 
@@ -95,6 +99,7 @@ impl EphemerisSegment {
             useable_start: None,
             useable_end: None,
             state_data,
+            comments: Vec::new(),
         }
     }
 
@@ -111,6 +116,7 @@ impl EphemerisSegment {
             useable_start,
             useable_end,
             state_data: &self.state_data,
+            comments: &self.comments,
         })
     }
 }
@@ -231,35 +237,39 @@ impl EphemerisSegmentView<'_> {
             .iter()
             .map(|record| record.orbit.epoch.to_tdb_seconds())
             .collect::<Vec<_>>();
+
         let mut orbit_data = Vector6::zeros();
+        let states = states
+            .iter()
+            .flat_map(|record| {
+                record
+                    .orbit
+                    .to_cartesian_pos_vel()
+                    .iter()
+                    .copied()
+                    .collect::<Vec<f64>>()
+            })
+            .collect::<Vec<_>>();
 
         match interpolation {
             DataType::Type9LagrangeUnequalStep => {
-                for i in 0..6 {
-                    let ys = states
-                        .iter()
-                        .map(|record| record.orbit.to_cartesian_pos_vel()[i])
-                        .collect::<Vec<_>>();
-                    let (value, _) = lagrange_eval(&xs, &ys, epoch.to_tdb_seconds())
+                let (pos_km, vel_km_s) =
+                    lagrange_eval_state::<true>(&xs, &states, epoch.to_tdb_seconds())
                         .context(EphemInterpolationSnafu)?;
-                    orbit_data[i] = value;
+
+                for i in 0..3 {
+                    orbit_data[i] = pos_km[i];
+                    orbit_data[i + 3] = vel_km_s[i];
                 }
             }
             DataType::Type13HermiteUnequalStep | DataType::Type12HermiteEqualStep => {
+                let (pos_km, vel_km_s) =
+                    hermite_eval_state::<true>(&xs, &states, epoch.to_tdb_seconds())
+                        .context(EphemInterpolationSnafu)?;
+
                 for i in 0..3 {
-                    let ys = states
-                        .iter()
-                        .map(|record| record.orbit.to_cartesian_pos_vel()[i])
-                        .collect::<Vec<_>>();
-                    let ydots = states
-                        .iter()
-                        .map(|record| record.orbit.to_cartesian_pos_vel()[i + 3])
-                        .collect::<Vec<_>>();
-                    let (value, derivative) =
-                        hermite_eval(&xs, &ys, &ydots, epoch.to_tdb_seconds())
-                            .context(EphemInterpolationSnafu)?;
-                    orbit_data[i] = value;
-                    orbit_data[i + 3] = derivative;
+                    orbit_data[i] = pos_km[i];
+                    orbit_data[i + 3] = vel_km_s[i];
                 }
             }
             dtype => return Err(EphemerisError::UnsupportedInterpolation { dtype }),
@@ -464,7 +474,7 @@ impl Ephemeris {
 impl Ephemeris {
     /// Returns the time domain of this ephemeris.
     ///
-    /// :rtype: tuple
+    /// :rtype: tuple[Epoch, Epoch]
     pub fn domain(&self) -> Result<(Epoch, Epoch), EphemerisError> {
         let start = self
             .segments
@@ -494,12 +504,21 @@ impl Ephemeris {
         Ok(self.domain()?.1)
     }
 
+    /// Returns the frame of this Ephemeris
+    /// :type almanac: Almanac
+    /// :rtype: Epoch
+    pub fn frame(&self, almanac: &Almanac) -> Result<Frame, EphemerisError> {
+        Ok(self.orbit_at(self.start_epoch()?, almanac)?.frame)
+    }
+
     /// :rtype: str
     pub fn object_id(&self) -> &str {
         &self.object_id
     }
 
     /// Returns the number of records across all segments.
+    ///
+    /// :rtype: int
     pub fn len(&self) -> usize {
         self.segments
             .iter()
@@ -508,6 +527,8 @@ impl Ephemeris {
     }
 
     /// Returns true when no segment contains a record.
+    ///
+    /// :rtype: bool
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -605,7 +626,7 @@ impl Ephemeris {
     ///
     /// :type epoch: Epoch
     /// :type almanac: Almanac
-    /// :rtype: tuple
+    /// :rtype: tuple[Epoch, Covariance] | None
     pub fn nearest_covar_before(
         &self,
         epoch: Epoch,
@@ -619,7 +640,7 @@ impl Ephemeris {
     ///
     /// :type epoch: Epoch
     /// :type almanac: Almanac
-    /// :rtype: tuple
+    /// :rtype: tuple[Epoch, Covariance] | None
     pub fn nearest_covar_after(
         &self,
         epoch: Epoch,
@@ -683,7 +704,7 @@ impl Ephemeris {
     /// :type epoch: Epoch
     /// :type local_frame: LocalFrame
     /// :type almanac: Almanac
-    /// :rtype: Covariance
+    /// :rtype: Covariance | None
     pub fn covar_at(
         &self,
         epoch: Epoch,
@@ -724,6 +745,9 @@ impl Ephemeris {
                 (view.useable_start, view.useable_end)
             };
             let mut sampled_segment = EphemerisSegment::new(view.interpolation, view.degree);
+            sampled_segment
+                .comments
+                .clone_from(&source_segment.comments);
             for epoch in epochs.iter().copied() {
                 if (sampling_start..=sampling_end).contains(&epoch) {
                     sampled_segment
@@ -856,7 +880,7 @@ mod ut_oem {
     use crate::analysis::prelude::OrbitalElement;
     use crate::constants::frames::{EARTH_ICRS, EARTH_J2000};
     use crate::naif::daf::datatypes::{HermiteSetType12, HermiteSetType13, LagrangeSetType9};
-    use crate::prelude::{Frame, NAIFSummaryRecord, Orbit};
+    use crate::prelude::{NAIFSummaryRecord, Orbit};
     use hifitime::{Epoch, TimeSeries, Unit};
     use nalgebra::{Matrix6, SymmetricEigen, Vector6};
     use std::collections::BTreeMap;
@@ -1070,7 +1094,7 @@ mod ut_oem {
         let almanac = Almanac::from_spk(my_spk.clone());
         assert!(
             almanac
-                .translate_geometric(Frame::from_ephem_icrs(-159), EARTH_ICRS, unavailable)
+                .state_of(-159, EARTH_ICRS, unavailable, None)
                 .is_err()
         );
         let expected = ephem.segments[1]
@@ -1079,9 +1103,7 @@ mod ut_oem {
             .unwrap()
             .1
             .orbit;
-        let from_bsp = almanac
-            .translate_geometric(Frame::from_ephem_icrs(-159), EARTH_ICRS, boundary)
-            .unwrap();
+        let from_bsp = almanac.state_of(-159, EARTH_ICRS, boundary, None).unwrap();
         assert_eq!(from_bsp.frame.orientation_id, expected.frame.orientation_id);
         assert!((from_bsp.radius_km - expected.radius_km).norm() < 1e-9);
         assert!((from_bsp.velocity_km_s - expected.velocity_km_s).norm() < 1e-12);
@@ -1415,11 +1437,7 @@ mod ut_oem {
         // This OEM declares EME2000, which is distinct from the ICRS root frame.
         assert_eq!(final_summary.frame_id, EARTH_J2000.orientation_id);
         let final_state = Almanac::from_spk(spk.clone())
-            .translate_geometric(
-                Frame::new(-159, EARTH_J2000.orientation_id),
-                EARTH_J2000,
-                final_epoch,
-            )
+            .state_of(-159, EARTH_J2000, final_epoch, None)
             .unwrap();
         assert!((final_state.radius_km.x - 25.0).abs() < 1e-12);
 
@@ -1520,6 +1538,7 @@ META_STOP
                 useable_start: Some(middle),
                 useable_end: Some(end),
                 state_data,
+                comments: vec!["source segment".to_string()],
             }],
         };
 
@@ -1531,6 +1550,7 @@ META_STOP
             .unwrap();
 
         assert_eq!(resampled.len(), 2);
+        assert_eq!(resampled.segments[0].comments, ["source segment"]);
         assert_eq!(resampled.start_epoch().unwrap(), start);
         assert_eq!(
             resampled
@@ -2091,11 +2111,7 @@ COV_REF_FRAME = EME2000
             assert_eq!(data.first_state_epoch, Epoch::from_et_seconds(0.0));
             assert_eq!(data.step_size, Unit::Second * 1);
             let state = Almanac::from_spk(spk)
-                .translate_geometric(
-                    Frame::from_ephem_icrs(-159),
-                    EARTH_ICRS,
-                    Epoch::from_et_seconds(1.5),
-                )
+                .state_of(-159, EARTH_ICRS, Epoch::from_et_seconds(1.5), None)
                 .unwrap();
             assert_eq!(state.frame.orientation_id, EARTH_ICRS.orientation_id);
             assert!((state.radius_km.x - 1.5).abs() < 1e-12);
@@ -2137,11 +2153,7 @@ COV_REF_FRAME = EME2000
             }
             let query = (count as f64 - 1.0) / 2.0;
             let state = Almanac::from_spk(spk)
-                .translate_geometric(
-                    Frame::from_ephem_icrs(-159),
-                    EARTH_ICRS,
-                    Epoch::from_et_seconds(query),
-                )
+                .state_of(-159, EARTH_ICRS, Epoch::from_et_seconds(query), None)
                 .unwrap();
             assert!((state.radius_km.x - query).abs() < 1e-10);
             assert!((state.velocity_km_s.x - 1.0).abs() < 1e-10);
@@ -2220,9 +2232,7 @@ COV_REF_FRAME = EME2000
         let almanac = Almanac::from_spk(spk);
         for idx in 0..2 {
             let query = Epoch::from_et_seconds(start_et + 10.0 * idx as f64 + 0.15);
-            let state = almanac
-                .translate_geometric(Frame::from_ephem_icrs(-159), EARTH_ICRS, query)
-                .unwrap();
+            let state = almanac.state_of(-159, EARTH_ICRS, query, None).unwrap();
             assert!((state.radius_km.x - (1000.0 * idx as f64 + 0.15)).abs() < 1e-6);
         }
         let segment = &mut ephem.segments[1];
@@ -2282,6 +2292,7 @@ COV_REF_FRAME = EME2000
                 useable_start: None,
                 useable_end: None,
                 state_data,
+                comments: Vec::new(),
             }],
         };
         assert!(ephem.to_spice_bsp(-999, None).is_err());
@@ -2310,6 +2321,7 @@ COV_REF_FRAME = EME2000
                 useable_start: Some(epoch),
                 useable_end: Some(epoch),
                 state_data,
+                comments: Vec::new(),
             }],
         };
         assert!(ephem.to_spice_bsp(-999, None).is_err());

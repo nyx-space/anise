@@ -34,7 +34,7 @@ use super::dataset::DataSetT;
 /// :type longitude_deg: float
 /// :type height_km: float
 /// :type frame: FrameUid
-/// :type terrain_mask: list
+/// :type terrain_mask: list[TerrainMask]
 /// :type terrain_mask_ignored: bool
 ///
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -56,7 +56,12 @@ pub struct Location {
 #[cfg(feature = "analysis")]
 impl Location {
     /// Rebuild a Location from its Dhall representation
+    ///
+    /// Only environment variable imports (`env:MY_VAR as Text`) are resolved: the string is data
+    /// rather than a configuration file, so it must not be able to read files of the host nor
+    /// reach the network.
     pub fn from_dhall(repr: &str) -> Result<Self, String> {
+        crate::structure::dhall::check_imports(repr)?;
         serde_dhall::from_str(repr)
             .static_type_annotation()
             .parse::<Self>()
@@ -176,12 +181,12 @@ impl Location {
     fn set_height_km(&mut self, height_km: f64) {
         self.height_km = height_km;
     }
-    /// :rtype: list
+    /// :rtype: list[TerrainMask]
     #[getter]
     fn get_terrain_mask(&self) -> Vec<TerrainMask> {
         self.terrain_mask.clone()
     }
-    /// :type terrain_mask: list
+    /// :type terrain_mask: list[TerrainMask]
     #[setter]
     fn set_terrain_mask(&mut self, terrain_mask: Vec<TerrainMask>) {
         self.terrain_mask = terrain_mask;
@@ -248,7 +253,7 @@ impl TerrainMask {
     /// Creates a flat terrain mask with the provided elevation mask in degrees
     ///
     /// :type elevation_mask_deg: float
-    /// :rtype: list
+    /// :rtype: list[TerrainMask]
     #[cfg(feature = "python")]
     #[classmethod]
     #[pyo3(name = "from_flat_terrain")]
@@ -309,6 +314,8 @@ impl Encode for TerrainMask {
 }
 
 impl<'a> Decode<'a> for TerrainMask {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             azimuth_deg: decoder.decode()?,
@@ -338,6 +345,8 @@ impl Encode for Location {
 }
 
 impl<'a> Decode<'a> for Location {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         Ok(Self {
             latitude_deg: decoder.decode()?,
@@ -417,6 +426,32 @@ mod ut_loc {
         assert!((dss65.elevation_mask_at_azimuth_deg(361.0) - 5.0).abs() < f64::EPSILON);
         // Check azimuth below 0 wraps around
         assert!((dss65.elevation_mask_at_azimuth_deg(-1.0) - 3.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn from_dhall_rejects_imports() {
+        use crate::constants::frames::EARTH_ITRF93;
+
+        let loc = Location {
+            frame: EARTH_ITRF93.into(),
+            ..Default::default()
+        };
+        let as_dhall = loc.to_dhall().unwrap();
+        assert!(as_dhall.contains("terrain_mask_ignored = False"));
+
+        // A Dhall string is data rather than a configuration file on disk, so a file or remote
+        // import must not be resolved: a remote one aborts inside the dhall crate instead of
+        // erroring.
+        let with_file = as_dhall.replace(
+            "terrain_mask_ignored = False",
+            "terrain_mask_ignored = ./mask.dhall",
+        );
+        assert!(Location::from_dhall(&with_file).is_err());
+        let with_remote = as_dhall.replace(
+            "terrain_mask_ignored = False",
+            "terrain_mask_ignored = https://example.com/mask.dhall",
+        );
+        assert!(Location::from_dhall(&with_remote).is_err());
     }
 
     #[test]

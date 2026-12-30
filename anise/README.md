@@ -146,6 +146,7 @@ println!("{dcm}");
 ```rust
 use anise::prelude::*;
 use anise::constants::frames::*;
+use anise::constants::celestial_objects::*;
 
 let spk = SPK::load("../data/de440s.bsp").unwrap();
 let ctx = Almanac::from_spk(spk);
@@ -154,8 +155,8 @@ let ctx = Almanac::from_spk(spk);
 let epoch = Epoch::from_str("2020-11-15 12:34:56.789 TDB").unwrap();
 
 let state = ctx
-    .translate(
-        VENUS_ICRS, // Target
+    .state_of(
+        VENUS, // Target
         EARTH_MOON_BARYCENTER_ICRS, // Observer
         epoch,
         None,

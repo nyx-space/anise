@@ -36,6 +36,7 @@ impl Ephemeris {
     }
 
     /// :type object_id: str
+    /// :rtype: None
     fn set_object_id(&mut self, object_id: String) {
         self.object_id = object_id;
     }
@@ -183,6 +184,7 @@ impl Ephemeris {
         self.degree_at(epoch)
     }
 
+    /// :rtype: typing.Iterator[EphemerisRecord]
     fn __reversed__(slf: Bound<'_, Self>) -> PyResult<EphemerisIterator> {
         let mut records = slf
             .borrow()

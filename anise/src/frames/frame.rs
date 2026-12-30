@@ -47,7 +47,7 @@ use pyo3::types::{PyBytes, PyType};
 ///
 /// :type ephemeris_id: int
 /// :type orientation_id: int
-/// :type force_inertial: bool
+/// :type force_inertial: bool, optional
 /// :type mu_km3_s2: float, optional
 /// :type shape: Ellipsoid, optional
 /// :type frozen_epoch: Epoch, optional
@@ -127,7 +127,7 @@ impl Frame {
     /// Returns a copy of this frame with the gravitational parameter and the shape information from this frame.
     /// Use this to prevent astrodynamical computations.
     ///
-    /// :rtype: None
+    /// :rtype: Frame
     pub fn stripped(mut self) -> Self {
         self.strip();
         self
@@ -161,20 +161,22 @@ impl Frame {
 impl Frame {
     /// Initializes a new [Frame] provided its ephemeris and orientation identifiers, and optionally its gravitational parameter (in km^3/s^2) and optionally its shape (cf. [Ellipsoid]).
     #[new]
-    #[pyo3(signature=(ephemeris_id, orientation_id, mu_km3_s2=None, shape=None))]
+    #[pyo3(signature=(ephemeris_id, orientation_id, mu_km3_s2=None, shape=None, force_inertial=None, frozen_epoch=None))]
     pub fn py_new(
         ephemeris_id: NaifId,
         orientation_id: NaifId,
         mu_km3_s2: Option<f64>,
         shape: Option<Ellipsoid>,
+        force_inertial: Option<bool>,
+        frozen_epoch: Option<Epoch>,
     ) -> Self {
         Self {
             ephemeris_id,
             orientation_id,
-            force_inertial: false,
+            force_inertial: force_inertial.unwrap_or_default(),
             mu_km3_s2,
             shape,
-            frozen_epoch: None,
+            frozen_epoch,
         }
     }
 
@@ -198,7 +200,7 @@ impl Frame {
 
     /// Allows for pickling the object
     ///
-    /// :rtype: typing.Tuple
+    /// :rtype: tuple[int, int, float | None, Ellipsoid | None]
     fn __getnewargs__(&self) -> Result<(NaifId, NaifId, Option<f64>, Option<Ellipsoid>), PyErr> {
         Ok((
             self.ephemeris_id,
@@ -228,36 +230,37 @@ impl Frame {
     fn set_orientation_id(&mut self, orientation_id: NaifId) {
         self.orientation_id = orientation_id;
     }
+    /// :rtype: bool
     #[getter]
     fn get_force_inertial(&self) -> bool {
         self.force_inertial
     }
-    /// :type ephemeris_id: int
+    /// :type force_inertial: bool
     #[setter]
     fn set_force_inertial(&mut self, force_inertial: bool) {
         self.force_inertial = force_inertial;
     }
-    /// :rtype: float
+    /// :rtype: float | None
     #[getter]
     fn get_mu_km3_s2(&self) -> Option<f64> {
         self.mu_km3_s2
     }
-    /// :type mu_km3_s2: float
+    /// :type mu_km3_s2: float | None
     #[setter]
     fn set_mu_km3_s2(&mut self, mu_km3_s2: Option<f64>) {
         self.mu_km3_s2 = mu_km3_s2;
     }
-    /// :rtype: Ellipsoid
+    /// :rtype: Ellipsoid | None
     #[getter]
     fn get_shape(&self) -> Option<Ellipsoid> {
         self.shape
     }
-    /// :type shape: Ellipsoid
+    /// :type shape: Ellipsoid | None
     #[setter]
     fn set_shape(&mut self, shape: Option<Ellipsoid>) {
         self.shape = shape;
     }
-    /// :rtype: Epoch
+    /// :rtype: Epoch | None
     #[getter]
     fn get_frozen_epoch(&self) -> Option<Epoch> {
         self.frozen_epoch
@@ -293,7 +296,7 @@ impl Frame {
 
     /// Creates a Frame from a FrameUid
     ///
-    /// :type frame: FrameUid
+    /// :type frameuid: FrameUid
     /// :rtype: Frame
     #[classmethod]
     #[pyo3(name = "from_frameuid", signature=(frameuid))]
@@ -307,6 +310,17 @@ impl Frame {
     #[allow(clippy::wrong_self_convention)]
     fn to_frameuid(&self) -> FrameUid {
         self.into()
+    }
+
+    /// Returns a copy of this frame with the gravitational parameter and the shape information from this frame.
+    /// Use this to prevent astrodynamical computations.
+    ///
+    /// :rtype: Frame
+    #[pyo3(name = "stripped")]
+    fn py_stripped(&self) -> Self {
+        let mut me = *self;
+        me.strip();
+        me
     }
 }
 
@@ -373,6 +387,25 @@ impl Frame {
     /// :rtype: bool
     pub const fn orient_origin_match(&self, other: Self) -> bool {
         self.orient_origin_id_match(other.orientation_id)
+    }
+    /// Returns true if the orientation origin and ephemeris ID are both equal to the provided frame.
+    /// This does NOT check if the frames are frozen at the same epoch
+    ///
+    /// :type other: Frame
+    /// :rtype: bool
+    pub const fn ids_match(&self, other: Self) -> bool {
+        self.ephemeris_id == other.ephemeris_id && self.orientation_id == other.orientation_id
+    }
+
+    /// Returns true if the orientation origin, ephemeris ID, inertial flag, and frozen epoch all match the provided frame.
+    ///
+    /// :type other: Frame
+    /// :rtype: bool
+    pub fn frame_match(&self, other: Self) -> bool {
+        self.ephemeris_id == other.ephemeris_id
+            && self.orientation_id == other.orientation_id
+            && self.force_inertial == other.force_inertial
+            && self.frozen_epoch == other.frozen_epoch
     }
 
     /// Removes the graviational parameter and the shape information from this frame.
@@ -519,6 +552,8 @@ impl Encode for Frame {
 }
 
 impl<'a> Decode<'a> for Frame {
+    type Error = der::Error;
+
     fn decode<R: Reader<'a>>(decoder: &mut R) -> der::Result<Self> {
         let ephemeris_id: NaifId = decoder.decode()?;
         let orientation_id: NaifId = decoder.decode()?;

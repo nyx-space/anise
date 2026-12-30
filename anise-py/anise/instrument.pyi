@@ -1,93 +1,43 @@
 from __future__ import annotations
+from anise.astro import Ellipsoid as Ellipsoid
 from anise import astro
 from anise import rotation
 import numpy
 import typing
 
-@typing.final
-class Ellipsoid:
-    """Only the tri-axial Ellipsoid shape model is currently supported by ANISE.
-    This is directly inspired from SPICE PCK.
-    > For each body, three radii are listed: The first number is
-    > the largest equatorial radius (the length of the semi-axis
-    > containing the prime meridian), the second number is the smaller
-    > equatorial radius, and the third is the polar radius.
-
-    Example: Radii of the Earth.
-
-    BODY399_RADII     = ( 6378.1366   6378.1366   6356.7519 )"""
-
-    polar_radius_km: float
-    semi_major_equatorial_radius_km: float
-    semi_minor_equatorial_radius_km: float
-
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
-    def __new__(
-        cls,
-        semi_major_equatorial_radius_km: float,
-        polar_radius_km: typing.Optional[float] = None,
-        semi_minor_equatorial_radius_km: typing.Optional[float] = None,
-    ) -> Ellipsoid:
-        """Only the tri-axial Ellipsoid shape model is currently supported by ANISE.
-        This is directly inspired from SPICE PCK.
-        > For each body, three radii are listed: The first number is
-        > the largest equatorial radius (the length of the semi-axis
-        > containing the prime meridian), the second number is the smaller
-        > equatorial radius, and the third is the polar radius.
-
-        Example: Radii of the Earth.
-
-        BODY399_RADII     = ( 6378.1366   6378.1366   6356.7519 )"""
-
-    def flattening(self) -> float:
-        """Returns the flattening ratio, computed from the mean equatorial radius and the polar radius"""
-
-    def is_sphere(self) -> bool:
-        """Returns true if the polar radius is equal to the semi minor radius."""
-
-    def is_spheroid(self) -> bool:
-        """Returns true if the semi major and minor radii are equal"""
-
-    def mean_equatorial_radius_km(self) -> float:
-        """Returns the mean equatorial radius in kilometers"""
-
-    def __eq__(self, value: typing.Any) -> bool:
-        """Return self==value."""
-
-    def __ge__(self, value: typing.Any) -> bool:
-        """Return self>=value."""
-
-    def __getnewargs__(self) -> typing.Tuple:
-        """Allows for pickling the object"""
-
-    def __gt__(self, value: typing.Any) -> bool:
-        """Return self>value."""
-
-    def __le__(self, value: typing.Any) -> bool:
-        """Return self<=value."""
-
-    def __lt__(self, value: typing.Any) -> bool:
-        """Return self<value."""
-
-    def __ne__(self, value: typing.Any) -> bool:
-        """Return self!=value."""
-
-    def __repr__(self) -> str:
-        """Return repr(self)."""
-
-    def __str__(self) -> str:
-        """Return str(self)."""
-
-@typing.final
 class FovShape:
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
+    @typing.final
+    class Conical(FovShape):
+        """Circular Field of View (e.g., simple antenna, laser)"""
 
-    def __new__(cls): ...
-    Conical: type = ...
-    Rectangular: type = ...
+        half_angle_deg: float
+
+        def __new__(cls, half_angle_deg: float) -> FovShape.Conical:
+            """Circular Field of View (e.g., simple antenna, laser)"""
+        __match_args__: tuple[str, ...] = ("half_angle_deg",)
+
+    @typing.final
+    class Rectangular(FovShape):
+        """Rectangular Field of View (e.g., camera sensors)
+
+        **Convention:** Assumes the instrument frame is defined such that:
+        * +Z is the Boresight
+        * +X is the "Width" direction
+        * +Y is the "Height" direction"""
+
+        x_half_angle_deg: float
+        y_half_angle_deg: float
+
+        def __new__(
+            cls, x_half_angle_deg: float, y_half_angle_deg: float
+        ) -> FovShape.Rectangular:
+            """Rectangular Field of View (e.g., camera sensors)
+
+            **Convention:** Assumes the instrument frame is defined such that:
+            * +Z is the Boresight
+            * +X is the "Width" direction
+            * +Y is the "Height" direction"""
+        __match_args__: tuple[str, ...] = ("x_half_angle_deg", "y_half_angle_deg")
 
 @typing.final
 class Instrument:
@@ -95,14 +45,11 @@ class Instrument:
     Notations: frame N is inertial; frame B is body; frame I is instrument."""
 
     fov: FovShape
-    offset_i: numpy.ndarray
+    offset_i_km: numpy.ndarray
     q_to_i: rotation.Quaternion
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
-        """Initialize self.  See help(type(self)) for accurate signature."""
-
     def __new__(
-        cls, q_to_i: typing.Any, offset: typing.Any, fov: typing.Any
+        cls, q_to_i: rotation.Quaternion, offset: numpy.ndarray, fov: FovShape
     ) -> Instrument:
         """Instrument is defined by a mounting Euler Parameter, a mounting translation ("level arm"), and a field of view of the instrument.
         Notations: frame N is inertial; frame B is body; frame I is instrument."""
@@ -160,11 +107,23 @@ class Instrument:
         """Checks if a target is visible within the Field of View."""
 
     def transform_state(
-        self, q_sc_to_b: rotation.Quaternion, sc_state: astro.Orbit
+        self,
+        q_sc_to_b: rotation.Quaternion,
+        sc_state: astro.Orbit,
+        omega_body_deg_s: typing.Optional[numpy.ndarray] = None,
     ) -> tuple[rotation.Quaternion, astro.Orbit]:
         """Computes the state (orientation + Cartesian state) of the instrument
         at a specific instant, given the spacecraft's state.
 
+        WARNING: Transport theorem is only applied if `omega_body_deg_s` is provided.
+        It must be the angular velocity of the spacecraft body frame relative to the `sc_state` frame in body axes in deg/s.
+
         NOTE: This call will return an error if the reference frames are not adequate.
         Example:
-        - If the mounting quaterion (q_to_i) frame does not match in sc_attitude_to_body "to" frame IDs"""
+        - If the mounting quaternion (`q_to_i`) "from" frame does not match `q_sc_to_b` "to" frame ID."""
+
+    def __repr__(self) -> str:
+        """Return repr(self)."""
+
+    def __str__(self) -> str:
+        """Return str(self)."""

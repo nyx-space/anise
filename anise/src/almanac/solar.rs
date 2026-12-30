@@ -9,7 +9,7 @@
  */
 
 use crate::{
-    NaifId, astro::Aberration, constants::frames::SUN_ICRS, ephemerides::EphemerisError,
+    NaifId, astro::Aberration, constants::celestial_objects::SUN, ephemerides::EphemerisError,
     prelude::Frame,
 };
 
@@ -78,16 +78,19 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> Result<f64, EphemerisError> {
+        // Compute only the position for both of these.
         let obs_to_sun = self.translate(
-            SUN_ICRS,
+            SUN,
             Frame::from_ephem_icrs(observer_id),
             epoch,
+            false,
             ab_corr,
         )?;
         let obs_to_target = self.translate(
-            Frame::from_ephem_icrs(target_id),
+            target_id,
             Frame::from_ephem_icrs(observer_id),
             epoch,
+            false,
             ab_corr,
         )?;
 
@@ -121,8 +124,8 @@ impl Almanac {
 mod ut_solar {
     use crate::{
         constants::{
-            celestial_objects::EARTH,
-            frames::{EARTH_ICRS, IAU_EARTH_FRAME, SUN_ICRS},
+            celestial_objects::{EARTH, SUN},
+            frames::{EARTH_ICRS, IAU_EARTH_FRAME},
         },
         prelude::*,
     };
@@ -143,8 +146,8 @@ mod ut_solar {
 
         let my_sc_j2k = Frame::from_ephem_icrs(sc_id);
 
-        // Grab the state in the J2000 frame
-        let state = ctx.transform(my_sc_j2k, EARTH_ICRS, epoch, None).unwrap();
+        // Grab the state in the ICRS frame
+        let state = ctx.state_of(sc_id, EARTH_ICRS, epoch, None).unwrap();
 
         // We'll check at four different points in the orbit
         for epoch in TimeSeries::inclusive(
@@ -164,9 +167,7 @@ mod ut_solar {
             let iau_earth = ctx.frame_info(IAU_EARTH_FRAME).unwrap();
 
             // Compute this state in the body fixed frame.
-            let state_bf = ctx
-                .transform(my_sc_j2k, IAU_EARTH_FRAME, epoch, None)
-                .unwrap();
+            let state_bf = ctx.state_of(sc_id, IAU_EARTH_FRAME, epoch, None).unwrap();
             // Build a local point on the surface below this spacecraft
             let nadir_surface_point = Orbit::try_latlongalt(
                 state_bf.latitude_deg().unwrap(),
@@ -177,9 +178,7 @@ mod ut_solar {
             )
             .unwrap();
             // Fetch the state of the sun at this time.
-            let sun_state = ctx
-                .transform(SUN_ICRS, IAU_EARTH_FRAME, epoch, None)
-                .unwrap();
+            let sun_state = ctx.state_of(SUN, IAU_EARTH_FRAME, epoch, None).unwrap();
 
             // Compute the Sun elevation from that point.
             let sun_elevation_deg = ctx

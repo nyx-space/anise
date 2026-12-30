@@ -143,16 +143,16 @@ fn test_parse_gm() {
 
 #[test]
 fn test_anise_conversion() {
-    use crate::errors::InputOutputError;
     use crate::naif::kpl::parser::convert_tpc;
-    use crate::{file_mmap, file2heap, structure::dataset::DataSet};
-    use std::fs::File;
+    use crate::structure::dataset::DataSet;
+    use bytes::Bytes;
     use std::path::PathBuf;
 
     let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
 
     assert!(!dataset.is_empty(), "should not be empty");
-    assert_eq!(dataset.lut.by_id.len(), 49);
+    // Includes the empty entry for the Pluto system barycenter (9).
+    assert_eq!(dataset.lut.by_id.len(), 50);
 
     let path = "../target/gm_pck_08.anise";
 
@@ -160,19 +160,20 @@ fn test_anise_conversion() {
     dataset.save_as(&PathBuf::from(path), true).unwrap();
 
     // Test reloading
-    let bytes = file2heap!(path).unwrap();
-    let reloaded = DataSet::from_bytes(bytes);
+    let bytes = std::fs::read(path).unwrap();
+    let reloaded = DataSet::from_bytes(bytes.into());
 
     assert_eq!(reloaded, dataset);
 
     // Test loading from file loaded on heap
     use std::fs;
     let data = fs::read(path).unwrap();
-    let reloaded = DataSet::from_bytes(data);
+    let reloaded = DataSet::from_bytes(data.into());
     assert_eq!(reloaded, dataset);
 
     // Test reloading with real mmap
-    let mmap = file_mmap!(path).unwrap();
+    let file = std::fs::File::open(path).unwrap();
+    let mmap = Bytes::from_owner(unsafe { memmap2::Mmap::map(&file).unwrap() });
     let reloaded = DataSet::from_bytes(mmap);
     assert_eq!(reloaded, dataset);
 

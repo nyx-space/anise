@@ -30,6 +30,8 @@ mod enc_dec;
 #[cfg_attr(feature = "python", pyo3(module = "anise.instrument"))]
 pub enum FovShape {
     /// Circular Field of View (e.g., simple antenna, laser)
+    ///
+    /// :type half_angle_deg: float
     Conical { half_angle_deg: f64 },
     /// Rectangular Field of View (e.g., camera sensors)
     ///
@@ -37,6 +39,9 @@ pub enum FovShape {
     /// * +Z is the Boresight
     /// * +X is the "Width" direction
     /// * +Y is the "Height" direction
+    ///
+    /// :type x_half_angle_deg: float
+    /// :type y_half_angle_deg: float
     Rectangular {
         x_half_angle_deg: f64,
         y_half_angle_deg: f64,
@@ -59,6 +64,10 @@ impl fmt::Display for FovShape {
 
 /// Instrument is defined by a mounting Euler Parameter, a mounting translation ("level arm"), and a field of view of the instrument.
 /// Notations: frame N is inertial; frame B is body; frame I is instrument.
+///
+/// :type q_to_i: Quaternion
+/// :type offset: numpy.ndarray
+/// :type fov: FovShape
 #[cfg_attr(feature = "python", pyclass(from_py_object))]
 #[cfg_attr(feature = "python", pyo3(module = "anise.instrument"))]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -68,41 +77,55 @@ pub struct Instrument {
     pub q_to_i: EulerParameter,
 
     /// The translation offset from the Parent Frame origin (CoM) to the instrument origin.
-    /// (The "Lever Arm").
-    pub offset_i: Vector3,
+    /// (The "Lever Arm"), in km.
+    pub offset_i_km: Vector3,
 
     /// The geometric definition of the field of view.
     pub fov: FovShape,
 }
 
-#[cfg_attr(feature = "python", pymethods)]
 impl Instrument {
     /// Computes the state (orientation + Cartesian state) of the instrument
     /// at a specific instant, given the spacecraft's state.
     ///
+    /// WARNING: Transport theorem is only applied if `omega_body_deg_s` is provided.
+    /// It must be the angular velocity of the spacecraft body frame relative to the `sc_state` frame in body axes in deg/s.
+    ///
+    /// NOTE: If you have a [`DCM`](crate::math::rotation::DCM) with a time derivative, you can pass
+    /// `dcm.angular_velocity_deg_s()` directly as `omega_body_deg_s`.
+    ///
     /// NOTE: This call will return an error if the reference frames are not adequate.
     /// Example:
-    /// - If the mounting quaterion (q_to_i) frame does not match in sc_attitude_to_body "to" frame IDs
-    ///
-    /// :type q_sc_to_b: Quaternion
-    /// :type sc_state: Orbit
-    /// :rtype: tuple[Quaternion, Orbit]
+    /// - If the mounting quaternion (`q_to_i`) "from" frame does not match `q_sc_to_b` "to" frame ID.
     pub fn transform_state(
         &self,
         q_sc_to_b: EulerParameter,
         mut sc_state: CartesianState,
+        omega_body_deg_s: Option<Vector3>,
     ) -> PhysicsResult<(EulerParameter, CartesianState)> {
         // Quaternion to rotate from the sc_state orientation to instrument.
         let q_n_to_i = (self.q_to_i * q_sc_to_b)?;
 
-        let offset_i = q_sc_to_b.conjugate() * self.offset_i;
+        // Lever arm rotated into the frame of the sc_state.
+        let q_b_to_n = q_sc_to_b.conjugate();
+        let offset_n_km = q_b_to_n * self.offset_i_km;
 
         // Usurp the sc_state as the position of the instrument in the inertial frame
-        sc_state.radius_km += offset_i;
+        sc_state.radius_km += offset_n_km;
+
+        // Apply the transport theorem for the rotating lever arm if angular velocity is provided.
+        if let Some(omega_body_deg_s) = omega_body_deg_s {
+            let omega_body_rad_s = omega_body_deg_s.map(f64::to_radians);
+            let vel_offset_b_km_s = omega_body_rad_s.cross(&self.offset_i_km);
+            sc_state.velocity_km_s += q_b_to_n * vel_offset_b_km_s;
+        }
 
         Ok((q_n_to_i, sc_state))
     }
+}
 
+#[cfg_attr(feature = "python", pymethods)]
+impl Instrument {
     /// Calculates the angular margin to the FOV boundary in degrees.
     ///
     /// # Arguments
@@ -132,7 +155,7 @@ impl Instrument {
         target_state: CartesianState,
     ) -> PhysicsResult<f64> {
         // 1. Get the instrument Frame State
-        let (q_i_to_s, instrument_state_s) = self.transform_state(sc_q_to_b, sc_state)?;
+        let (q_i_to_s, instrument_state_s) = self.transform_state(sc_q_to_b, sc_state, None)?;
 
         // 2. Compute the vector to the target in the instrument Frame
         let r_rel_km = (target_state - instrument_state_s)?.radius_km;
@@ -334,13 +357,15 @@ impl DataSetT for Instrument {
 
 impl fmt::Display for Instrument {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.offset_i.norm_squared() < f64::EPSILON {
+        if self.offset_i_km.norm_squared() < f64::EPSILON {
             write!(f, "FOV of {}\tRotation: {}", self.fov, self.q_to_i)
         } else {
+            // Stored in km, but most instruments are less than a meter away from the center of mass.
+            let offset_i_m = self.offset_i_km * 1e3;
             write!(
                 f,
-                "FOV of {}\tRotation: {}\tTranslation: {}",
-                self.fov, self.q_to_i, self.offset_i
+                "FOV of {}\tRotation: {}\tTranslation: [{:1.6}, {:1.6}, {:1.6}] m",
+                self.fov, self.q_to_i, offset_i_m.x, offset_i_m.y, offset_i_m.z
             )
         }
     }
@@ -391,7 +416,7 @@ mod ut_instrument {
         // Frames: 0=Inertial, 1=Body.
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 10.0,
             },
@@ -440,7 +465,7 @@ mod ut_instrument {
         // X_Half = 20 deg, Y_Half = 5 deg.
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Rectangular {
                 x_half_angle_deg: 20.0,
                 y_half_angle_deg: 5.0,
@@ -504,7 +529,7 @@ mod ut_instrument {
 
         let instrument = Instrument {
             q_to_i: mounting_rot,
-            offset_i: lever_arm_body,
+            offset_i_km: lever_arm_body,
             fov: FovShape::Conical {
                 half_angle_deg: 5.0,
             },
@@ -516,7 +541,8 @@ mod ut_instrument {
         // 1. Verify Inertial State Calculation
         // Expected Pos: SC Pos (1000,0,0) + Lever Arm (0,0,1) = (1000, 0, 1).
         // Note: SC attitude is identity, so Body frame == Inertial frame.
-        let (q_inertial_inst, state_inst) = instrument.transform_state(sc_att, sc_state).unwrap();
+        let (q_inertial_inst, state_inst) =
+            instrument.transform_state(sc_att, sc_state, None).unwrap();
         println!("{q_inertial_inst}");
 
         let diff_pos = state_inst.radius_km - Vector3::new(1000.0, 0.0, 1.0);
@@ -553,7 +579,7 @@ mod ut_instrument {
         // Ensure error is returned if frames don't chain
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 2), // Body(1) -> Inst(2)
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 1.0,
             },
@@ -584,7 +610,7 @@ mod ut_instrument {
 
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 10.0,
             },
@@ -643,7 +669,7 @@ mod ut_instrument {
         let instrument = Instrument {
             // Rotated 90 deg about Z: Inst X -> Body Y
             q_to_i: EulerParameter::about_z(core::f64::consts::FRAC_PI_2, 1, 2),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Rectangular {
                 x_half_angle_deg: 20.0, // Wide
                 y_half_angle_deg: 5.0,  // Narrow
@@ -700,7 +726,7 @@ mod ut_instrument {
 
         let instrument = Instrument {
             q_to_i: EulerParameter::identity(1, 1),
-            offset_i: Vector3::zeros(),
+            offset_i_km: Vector3::zeros(),
             fov: FovShape::Conical {
                 half_angle_deg: 10.0,
             },
@@ -719,6 +745,149 @@ mod ut_instrument {
             footprint.len(),
             0,
             "Should return empty footprint when looking away"
+        );
+    }
+
+    #[test]
+    fn test_display_on_one_line() {
+        let mut instrument = Instrument {
+            q_to_i: EulerParameter::identity(-1, -2),
+            offset_i_km: Vector3::zeros(),
+            fov: FovShape::Conical {
+                half_angle_deg: 5.0,
+            },
+        };
+        assert_eq!(
+            format!("{instrument}"),
+            "FOV of Conical { half_angle_deg: 5.0 }\tRotation: Euler Parameter -1 -> -2 = \
+             [w = 1.000000, 0.000000, 0.000000, 0.000000]"
+        );
+
+        instrument.offset_i_km = Vector3::new(1e-3, 2e-3, -5e-4);
+        assert!(
+            format!("{instrument}").ends_with("\tTranslation: [1.000000, 2.000000, -0.500000] m")
+        );
+    }
+
+    #[test]
+    fn test_transform_state_transport_theorem() {
+        use crate::math::rotation::{DCM, r3_dot};
+        use core::f64::consts::FRAC_PI_2;
+
+        // 1. Analytical check: Body rotated 90 deg about +Z relative to Inertial.
+        //    Body +X -> Inertial +Y, Body +Y -> Inertial -X.
+        //    Lever arm along Body +X (1 km) -> Inertial +Y.
+        //    Spinning at +90 deg/s about +Z -> lever arm velocity is -pi/2 km/s along Inertial X.
+        let lever_arm_b_km = Vector3::new(1.0, 0.0, 0.0);
+        let instrument = Instrument {
+            q_to_i: EulerParameter::about_y(FRAC_PI_2, 1, 2),
+            offset_i_km: lever_arm_b_km,
+            fov: FovShape::Conical {
+                half_angle_deg: 5.0,
+            },
+        };
+
+        let sc_state = CartesianState {
+            epoch: Epoch::from_tdb_seconds(0.0),
+            frame: Frame::from_orient_ssb(0),
+            radius_km: Vector3::new(7000.0, 0.0, 0.0),
+            velocity_km_s: Vector3::new(0.0, 7.5, 0.0),
+        };
+        let q_sc_to_b = EulerParameter::about_z(FRAC_PI_2, 0, 1);
+        let omega_body_deg_s = Vector3::new(0.0, 0.0, 90.0);
+
+        let (_, state_static) = instrument
+            .transform_state(q_sc_to_b, sc_state, None)
+            .unwrap();
+        assert_eq!(state_static.velocity_km_s, sc_state.velocity_km_s);
+
+        let (_, state_zero_rate) = instrument
+            .transform_state(q_sc_to_b, sc_state, Some(Vector3::zeros()))
+            .unwrap();
+        assert_eq!(state_zero_rate.velocity_km_s, sc_state.velocity_km_s);
+
+        let (_, state_spin) = instrument
+            .transform_state(q_sc_to_b, sc_state, Some(omega_body_deg_s))
+            .unwrap();
+        let expected_vel_km_s = sc_state.velocity_km_s + Vector3::new(-FRAC_PI_2, 0.0, 0.0);
+        assert!(
+            (state_spin.velocity_km_s - expected_vel_km_s).norm() < 1e-12,
+            "got {}, expected {}",
+            state_spin.velocity_km_s,
+            expected_vel_km_s
+        );
+
+        // 2. Cross-check against DCM::rot_mat_dt and DCM::angular_velocity_deg_s.
+        let angle_rad = 0.7;
+        let spin_rate_deg_s = 0.1_f64;
+        let spin_rate_rad_s = spin_rate_deg_s.to_radians();
+        let mut dcm_sc_to_b = DCM::r3(angle_rad, 0, 1);
+        dcm_sc_to_b.rot_mat_dt = Some(r3_dot(angle_rad) * spin_rate_rad_s);
+
+        let (_, state_from_dcm) = instrument
+            .transform_state(
+                dcm_sc_to_b.into(),
+                sc_state,
+                dcm_sc_to_b.angular_velocity_deg_s(),
+            )
+            .unwrap();
+        let expected_dcm_vel_km_s =
+            sc_state.velocity_km_s + dcm_sc_to_b.transpose().rot_mat_dt.unwrap() * lever_arm_b_km;
+        assert!(
+            (state_from_dcm.velocity_km_s - expected_dcm_vel_km_s).norm() < 1e-14,
+            "got {}, expected {}",
+            state_from_dcm.velocity_km_s,
+            expected_dcm_vel_km_s
+        );
+
+        // 3. General 3D attitude + 3D angular velocity cross-checked against finite difference
+        //    using Quaternion::derivative.
+        let instrument_3d = Instrument {
+            q_to_i: EulerParameter::about_y(0.4, 1, 2),
+            offset_i_km: Vector3::new(0.002, -0.001, 0.003),
+            fov: FovShape::Conical {
+                half_angle_deg: 5.0,
+            },
+        };
+        let q0 = (EulerParameter::about_z(0.5, 20, 1)
+            * (EulerParameter::about_y(-0.3, 10, 20) * EulerParameter::about_x(0.8, 0, 10))
+                .unwrap())
+        .unwrap();
+        let omega_3d_deg_s = Vector3::new(0.1, -0.25, 0.4);
+        let omega_3d_rad_s = omega_3d_deg_s.map(f64::to_radians);
+
+        let (_, state_3d) = instrument_3d
+            .transform_state(q0, sc_state, Some(omega_3d_deg_s))
+            .unwrap();
+
+        let dt_s = 1e-5;
+        let dq = q0.derivative(omega_3d_rad_s);
+        let q_plus = EulerParameter::new(
+            q0.w + dq.w * dt_s,
+            q0.x + dq.x * dt_s,
+            q0.y + dq.y * dt_s,
+            q0.z + dq.z * dt_s,
+            q0.from,
+            q0.to,
+        );
+        let q_minus = EulerParameter::new(
+            q0.w - dq.w * dt_s,
+            q0.x - dq.x * dt_s,
+            q0.y - dq.y * dt_s,
+            q0.z - dq.z * dt_s,
+            q0.from,
+            q0.to,
+        );
+        let offset_vel_fd_km_s = (q_plus.conjugate() * instrument_3d.offset_i_km
+            - q_minus.conjugate() * instrument_3d.offset_i_km)
+            / (2.0 * dt_s);
+        let vel_fd_km_s = sc_state.velocity_km_s + offset_vel_fd_km_s;
+
+        assert!(
+            (state_3d.velocity_km_s - vel_fd_km_s).norm() < 1e-12,
+            "got {}, expected {}",
+            state_3d.velocity_km_s,
+            vel_fd_km_s
         );
     }
 }

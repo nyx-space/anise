@@ -8,8 +8,7 @@
  * Documentation: https://nyxspace.com/
  */
 
-use anise::constants::frames::VENUS_ICRS;
-use anise::file2heap;
+use anise::constants::celestial_objects::VENUS_BARYCENTER;
 use anise::math::Vector3;
 use anise::prelude::*;
 
@@ -17,7 +16,7 @@ const ZEROS: &[u8] = &[0; 256];
 /// Test that we can load data from a static pointer to it, even if there is less than one record length
 #[test]
 fn invalid_load_from_static() {
-    assert!(SPK::from_static(&ZEROS).is_err());
+    assert!(SPK::from_static(ZEROS).is_err());
 }
 
 #[test]
@@ -39,8 +38,8 @@ fn de400_domain() {
 fn de440s_parent_translation_verif() {
     let _ = pretty_env_logger::try_init();
 
-    let bytes = file2heap!("../data/de440s.bsp").unwrap();
-    let de438s = SPK::parse(bytes).unwrap();
+    let bytes = std::fs::read("../data/de440s.bsp").unwrap();
+    let de438s = SPK::parse(bytes.into()).unwrap();
     let ctx = Almanac::from_spk(de438s);
 
     let epoch = Epoch::from_gregorian_utc_at_midnight(2002, 2, 7);
@@ -57,7 +56,8 @@ fn de440s_parent_translation_verif() {
     ['9.5205530594596043e+07', '-4.6160758818180226e+07', '-2.6779476581501361e+07', '1.6612048969243794e+01', '2.8272067093941200e+01', '1.1668575714409423e+01']
     */
 
-    let state = ctx.translate_to_parent(VENUS_ICRS, epoch).unwrap();
+    // We check the venus barycenter because Venus is defined wrt to the Venus barycenter, and its position is zero.
+    let state = ctx.state_to_parent(VENUS_BARYCENTER, epoch).unwrap();
 
     let pos_km = state.radius_km;
     let vel_km_s = state.velocity_km_s;

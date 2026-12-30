@@ -13,10 +13,7 @@ use snafu::ResultExt;
 
 use crate::{
     NaifId,
-    constants::{
-        frames::{EARTH_ICRS, SUN_ICRS},
-        orientations::ICRS,
-    },
+    constants::{celestial_objects::SUN, frames::EARTH_ICRS, orientations::ICRS},
     errors::{AlmanacError, AlmanacResult, EphemerisSnafu, OrientationSnafu, PhysicsError},
     math::{Vector3, cartesian::CartesianState, units::LengthUnit},
     orientations::OrientationPhysicsSnafu,
@@ -38,6 +35,7 @@ impl Almanac {
     ///
     /// # Note
     /// The units will be those of the underlying ephemeris data (typically km and km/s)
+    #[deprecated(since = "1.0.0", note = "use state_of instead")]
     pub fn transform(
         &self,
         target_frame: Frame,
@@ -45,24 +43,7 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        // Translate
-        let state = self
-            .translate(target_frame, observer_frame, epoch, ab_corr)
-            .context(EphemerisSnafu {
-                action: "transform from/to",
-            })?;
-        // Rotate
-        let dcm = self
-            .rotate(target_frame, observer_frame, epoch)
-            .context(OrientationSnafu {
-                action: "transform from/to",
-            })?;
-
-        (dcm * state)
-            .context(OrientationPhysicsSnafu {})
-            .context(OrientationSnafu {
-                action: "transform from/to",
-            })
+        self.state_of(target_frame.ephemeris_id, observer_frame, epoch, ab_corr)
     }
 
     /// Returns the provided state as seen from the observer frame, given the aberration.
@@ -72,7 +53,7 @@ impl Almanac {
         observer_frame: Frame,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        // If the input and final rotations differ, rotate into J2000 first
+        // If the input and final rotations differ, rotate into ICRS first
         state = if state.frame.orient_origin_match(observer_frame) {
             state
         } else {
@@ -82,7 +63,7 @@ impl Almanac {
                 })?
         };
 
-        // Transform in the base frame (J2000) or the common frame
+        // Transform in the base frame or the common frame
         state = self
             .translate_to(state, observer_frame, ab_corr)
             .context(EphemerisSnafu {
@@ -102,12 +83,56 @@ impl Almanac {
     /// The units will be those of the underlying ephemeris data (typically km and km/s)
     pub fn state_of(
         &self,
-        object: NaifId,
+        target_id: NaifId,
         observer: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        self.transform(Frame::from_ephem_icrs(object), observer, epoch, ab_corr)
+        // Translate
+        let state = self
+            .translate(target_id, observer, epoch, true, ab_corr)
+            .context(EphemerisSnafu { action: "state of" })?;
+
+        // Rotate
+        let dcm = self
+            .rotate(state.frame, observer, epoch)
+            .context(OrientationSnafu { action: "state of" })?;
+
+        (dcm * state)
+            .context(OrientationPhysicsSnafu {})
+            .context(OrientationSnafu { action: "state of" })
+    }
+
+    /// Returns the Cartesian state with velocity set to ZERO of the object as seen from the provided observer frame.
+    ///
+    /// # Note
+    /// The units will be those of the underlying ephemeris data (typically km and km/s)
+    pub fn position_of(
+        &self,
+        target_id: NaifId,
+        observer: Frame,
+        epoch: Epoch,
+        ab_corr: Option<Aberration>,
+    ) -> AlmanacResult<CartesianState> {
+        // Translate
+        let state = self
+            .translate(target_id, observer, epoch, false, ab_corr)
+            .context(EphemerisSnafu {
+                action: "position of",
+            })?;
+
+        // Rotate
+        let dcm = self
+            .rotate(state.frame, observer, epoch)
+            .context(OrientationSnafu {
+                action: "position of",
+            })?;
+
+        (dcm * state)
+            .context(OrientationPhysicsSnafu {})
+            .context(OrientationSnafu {
+                action: "position of",
+            })
     }
 
     /// Alias fo SPICE's `spkezr` where the inputs must be the NAIF IDs of the objects and frames with the caveat that the aberration is moved to the last positional argument.
@@ -119,26 +144,11 @@ impl Almanac {
         observer: NaifId,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<CartesianState> {
-        let tgt_j2000 = Frame::from_ephem_icrs(target);
-        let obs_j2000 = Frame::from_ephem_icrs(observer);
-
-        // Translate in J2000
-        let state = self
-            .translate(tgt_j2000, obs_j2000, epoch, ab_corr)
-            .context(EphemerisSnafu {
-                action: "transform from/to",
-            })?;
-
-        // Rotate into the desired frame
-        self.rotate_to(state, Frame::new(observer, frame))
-            .context(OrientationSnafu {
-                action: "spkerz from/to",
-            })
+        self.state_of(target, Frame::new(observer, frame), epoch, ab_corr)
     }
 
-    /// Translates a state with its origin (`to_frame`) and given its units (distance_unit, time_unit), returns that state with respect to the requested frame
-    ///
-    /// **WARNING:** This function only performs the translation and no rotation _whatsoever_. Use the `transform_state_to` function instead to include rotations.
+    /// Builds a state from the supplied position, velocity and input units, then
+    /// transforms it from `from_frame` to `to_frame`, including frame rotations.
     #[allow(clippy::too_many_arguments)]
     pub fn transform_state_to(
         &self,
@@ -151,44 +161,28 @@ impl Almanac {
         distance_unit: LengthUnit,
         time_unit: TimeUnit,
     ) -> AlmanacResult<CartesianState> {
-        let state = self
-            .translate_state_to(
-                position,
-                velocity,
-                from_frame,
-                to_frame,
-                epoch,
-                ab_corr,
-                distance_unit,
-                time_unit,
-            )
-            .context(EphemerisSnafu {
-                action: "transform provided state",
-            })?;
+        let distance_factor = distance_unit.to_meters() * LengthUnit::Kilometer.from_meters();
+        let state = CartesianState {
+            radius_km: position * distance_factor,
+            velocity_km_s: velocity * distance_factor / time_unit.in_seconds(),
+            epoch,
+            frame: from_frame,
+        };
 
-        // Compute the frame rotation
-        let dcm = self
-            .rotate(from_frame, to_frame, epoch)
-            .context(OrientationSnafu {
-                action: "transform provided state dcm",
-            })?;
-
-        (dcm * state)
-            .context(OrientationPhysicsSnafu {})
-            .context(OrientationSnafu {
-                action: "transform provided state",
-            })
+        // transform_to resolves the source orientation before adding the
+        // ephemeris translation, so components are never mixed across bases.
+        self.transform_to(state, to_frame, ab_corr)
     }
 
     /// Returns the unitary 3D vector between two [Frame]s (solid bodies) at desired [Epoch]
     pub fn unit_vector(
         &self,
-        target_frame: Frame,
-        observer_frame: Frame,
+        target_id: NaifId,
+        observer: Frame,
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        let state = self.transform(target_frame, observer_frame, epoch, ab_corr)?;
+        let state = self.position_of(target_id, observer, epoch, ab_corr)?;
         if state.rmag_km() > 0.0 {
             Ok(state.radius_km / state.rmag_km())
         } else {
@@ -210,7 +204,7 @@ impl Almanac {
         observer_frame: Frame,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        self.unit_vector(SUN_ICRS, observer_frame, epoch, ab_corr)
+        self.unit_vector(SUN, observer_frame, epoch, ab_corr)
     }
 
     /// Returns the unitary 3D vector between Earth and Sun at desired [Epoch].
@@ -219,6 +213,6 @@ impl Almanac {
         epoch: Epoch,
         ab_corr: Option<Aberration>,
     ) -> AlmanacResult<Vector3> {
-        self.unit_vector(SUN_ICRS, EARTH_ICRS, epoch, ab_corr)
+        self.unit_vector(SUN, EARTH_ICRS, epoch, ab_corr)
     }
 }

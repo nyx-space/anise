@@ -9,13 +9,15 @@
  */
 
 use anise::astro::{AzElRange, Occultation};
-use anise::constants::celestial_objects::{EARTH, VENUS};
+use anise::constants::celestial_objects::{EARTH, SUN, VENUS};
 use anise::constants::frames::{
-    EARTH_ICRS, EARTH_ITRF93, IAU_EARTH_FRAME, IAU_MOON_FRAME, MOON_ICRS, SUN_ICRS, VENUS_ICRS,
+    EARTH_ICRS, EARTH_ITRF93, IAU_EARTH_FRAME, IAU_MOON_FRAME, MOON_ICRS, SUN_ICRS,
 };
 use anise::constants::orientations::ITRF93;
 use anise::math::Vector3;
 use anise::prelude::*;
+#[cfg(feature = "analysis")]
+use anise::{ephemerides::ephemeris::LocalFrame, math::Matrix3};
 
 // Corresponds to an error of 2e-2 meters, or 20 millimeters
 const POSITION_EPSILON_KM: f64 = 2e-5;
@@ -67,7 +69,7 @@ fn de440s_transform_verif_venus2emb() {
     let epoch = Epoch::from_gregorian_utc_at_midnight(2020, 2, 7);
 
     let state = almanac
-        .transform(VENUS_ICRS, EARTH_ITRF93, epoch, Aberration::NONE)
+        .state_of(VENUS, EARTH_ITRF93, epoch, Aberration::NONE)
         .unwrap();
 
     let (spice_state, _) = spice::spkezr("VENUS", epoch.to_et_seconds(), "ITRF93", "NONE", "EARTH");
@@ -97,7 +99,7 @@ fn de440s_transform_verif_venus2emb() {
     );
 
     let state_rtn = almanac
-        .transform(EARTH_ICRS, Frame::new(VENUS, ITRF93), epoch, None)
+        .state_of(EARTH, Frame::new(VENUS, ITRF93), epoch, None)
         .unwrap();
 
     println!("state = {state}");
@@ -194,7 +196,7 @@ fn spice_verif_iau_moon(almanac: Almanac) {
         .unwrap();
 
     // We know from the other tests that the Moon IAU rotation is the same in ANISE and SPICE.
-    // However, when queried using the `transform` function in ANISE v0.2.1, there is a difference.
+    // However, when queried using the `state_of` function in ANISE v0.2.1, there is a difference.
     let spice_iau_moon = Orbit::new(
         8.52638439e+02,
         1.47158517e+03,
@@ -225,7 +227,6 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
     let almanac = almanac.load(spk_path).unwrap();
 
     const LRO_ID: i32 = -85;
-    let lro_frame = Frame::from_ephem_icrs(LRO_ID);
 
     // Load into SPICE
     spice::furnsh(spk_path);
@@ -237,12 +238,12 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
     let gh346_epoch = Epoch::from_gregorian_utc_at_midnight(2023, 12, 15);
     assert!(
         almanac
-            .common_ephemeris_path(lro_frame, SUN_ICRS, gh346_epoch.to_et_seconds())
+            .common_ephemeris_path(LRO_ID, SUN, gh346_epoch.to_et_seconds())
             .is_ok()
     );
     assert!(
         almanac
-            .transform(lro_frame, SUN_ICRS, gh346_epoch, None)
+            .state_of(LRO_ID, SUN_ICRS, gh346_epoch, None)
             .is_ok()
     );
 
@@ -250,7 +251,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
 
     // First, let's test that the common ephemeris path is correct
     let (node_count, path, common_node) = almanac
-        .common_ephemeris_path(lro_frame, SUN_ICRS, epoch.to_et_seconds())
+        .common_ephemeris_path(LRO_ID, SUN, epoch.to_et_seconds())
         .unwrap();
 
     assert_eq!(common_node, 0, "common node should be the SSB");
@@ -280,7 +281,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
         SUN_ICRS,
     );
 
-    let anise_lro_state = almanac.transform(lro_frame, SUN_ICRS, epoch, None).unwrap();
+    let anise_lro_state = almanac.state_of(LRO_ID, SUN_ICRS, epoch, None).unwrap();
 
     println!("== VALIDATION==\nANISE\n{anise_lro_state}\nSPICE\n{spice_lro_state}");
     let rss_pos_km = anise_lro_state.rss_radius_km(&spice_lro_state).unwrap();
@@ -294,9 +295,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
     // Compute the line of sight via the AER computation throughout a full orbit.
 
     // Grab the orbital period in the Moon frame
-    let lro_state = almanac
-        .transform(lro_frame, MOON_ICRS, epoch, None)
-        .unwrap();
+    let lro_state = almanac.state_of(LRO_ID, MOON_ICRS, epoch, None).unwrap();
 
     // Build the Madrid DSN gound station
     let latitude_deg = 40.427_222;
@@ -338,9 +337,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
             Orbit::try_latlongalt(latitude_deg, longitude_deg, height_km, epoch, iau_earth)
                 .unwrap();
 
-        let rx_lro = almanac
-            .transform(lro_frame, MOON_ICRS, epoch, None)
-            .unwrap();
+        let rx_lro = almanac.state_of(LRO_ID, MOON_ICRS, epoch, None).unwrap();
 
         let aer = almanac
             .azimuth_elevation_range_sez(rx_lro, tx_madrid, Some(IAU_MOON_FRAME), None)
@@ -375,7 +372,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
         // Make sure to print the LRO in the Moon TOD frame.
         // This also checks that the rotation done in the occultation function is performed correctly.
         let rx_lro = almanac
-            .transform(lro_frame, IAU_MOON_FRAME, epoch, None)
+            .state_of(LRO_ID, IAU_MOON_FRAME, epoch, None)
             .unwrap();
 
         // Compute the solar eclipsing
@@ -426,7 +423,7 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
                 );
                 printed_umbra = true;
             }
-            let sun = almanac.transform(SUN_ICRS, MOON_ICRS, epoch, None).unwrap();
+            let sun = almanac.state_of(SUN, MOON_ICRS, epoch, None).unwrap();
             let obstructed = almanac
                 .line_of_sight_obstructed(rx_lro, sun, MOON_ICRS, None)
                 .unwrap();
@@ -454,4 +451,118 @@ fn validate_gh_283_multi_barycenter_and_los(almanac: Almanac) {
 
     assert_eq!(obstructions, 2762);
     assert_eq!(no_obstructions, 4250);
+}
+
+/// Regression for #911: translation in J2000 axes must not be combined with
+/// components in a rotating input frame before the initial rotation.
+#[test]
+fn gh911_regression() {
+    use anise::math::cartesian::CartesianState;
+    use anise::prelude::{LengthUnit, TimeUnit};
+    use std::path::PathBuf;
+    let data_dir = std::env::var_os("ANISE_911_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data"));
+    let almanac = Almanac::new(&data_dir.join("de440s.bsp").to_string_lossy())
+        .unwrap()
+        .load(&data_dir.join("pck08.pca").to_string_lossy())
+        .unwrap();
+
+    for epoch in [
+        Epoch::from_gregorian_utc_at_noon(2025, 1, 1),
+        Epoch::from_gregorian_utc_at_noon(2026, 6, 1),
+    ] {
+        for source in [IAU_MOON_FRAME, MOON_ICRS] {
+            for observer in [IAU_EARTH_FRAME, EARTH_ICRS] {
+                let state =
+                    CartesianState::new(1200.0, 2400.0, -550.0, 0.1, -0.2, 0.3, epoch, source);
+                let expected = almanac.transform_to(state, observer, None).unwrap();
+
+                for (distance_unit, time_unit, distance_scale, time_scale) in [
+                    (LengthUnit::Kilometer, TimeUnit::Second, 1.0, 1.0),
+                    (LengthUnit::Meter, TimeUnit::Second, 1000.0, 1.0),
+                    (LengthUnit::Meter, TimeUnit::Minute, 1000.0, 60.0),
+                ] {
+                    let actual = almanac
+                        .transform_state_to(
+                            state.radius_km * distance_scale,
+                            state.velocity_km_s * distance_scale * time_scale,
+                            source,
+                            observer,
+                            epoch,
+                            None,
+                            distance_unit,
+                            time_unit,
+                        )
+                        .unwrap();
+                    let pos_error_km = expected.rss_radius_km(&actual).unwrap();
+                    let vel_error_km_s = expected.rss_velocity_km_s(&actual).unwrap();
+                    assert!(
+                        pos_error_km < 1e-8,
+                        "source={source:?} observer={observer:?} epoch={epoch} units={distance_unit}/{time_unit:?} position error={pos_error_km} km"
+                    );
+                    assert!(
+                        vel_error_km_s < 1e-11,
+                        "source={source:?} observer={observer:?} epoch={epoch} units={distance_unit}/{time_unit:?} velocity error={vel_error_km_s} km/s"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "analysis")]
+#[rstest]
+#[case(LocalFrame::NTW, Matrix3::new(0., 0., 1., 0.6, -0.8, 0., 0.8, 0.6, 0.))]
+#[case(LocalFrame::LVLH, Matrix3::new(0., -1., 0., -1., 0., 0., 0., 0., -1.))]
+#[case(LocalFrame::EQW, Matrix3::new(0., 0., 1., 1., 0., 0., 0., 1., 0.))]
+#[case(LocalFrame::PQW, Matrix3::new(0., 0., 1., 0.8, 0.6, 0., -0.6, 0.8, 0.))]
+fn gh892_local_axes(#[case] frame: LocalFrame, #[case] expected: Matrix3) {
+    // Polar orbit with eccentricity vector (0, 0.48, -0.36).
+    let epoch = Epoch::from_tdb_seconds(0.);
+    let earth = EARTH_ICRS.with_mu_km3_s2(700_000.);
+    let orbit = Orbit::new(0., 0., 7000., 0., -8., 6., epoch, earth);
+    let axes = orbit.dcm3x3_to_inertial(frame).unwrap();
+    assert_abs_diff_eq!(axes.rot_mat, expected, epsilon = 1e-12);
+    assert!(axes.rot_mat_dt.is_none());
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn gh892_apoapsis_transport() {
+    // At apoapsis the velocity turns at 0.002 rad/s and the radius at 0.0005 rad/s.
+    let epoch = Epoch::from_tdb_seconds(0.);
+    let earth = EARTH_ICRS.with_mu_km3_s2(343_000.);
+    let mut orbit = Orbit::new(7000., 0., 0., 0., 3.5, 0., epoch, earth);
+    let ntw = orbit.dcm_to_inertial(LocalFrame::NTW).unwrap();
+    let lvlh = orbit.dcm_to_inertial(LocalFrame::LVLH).unwrap();
+    let inertial = orbit.dcm_to_inertial(LocalFrame::NTWInertial).unwrap();
+
+    // A 1 km radial offset points along NTW +X and LVLH -Z.
+    let ntw_velocity = ntw.rot_mat_dt.unwrap() * Vector3::x();
+    let lvlh_velocity = lvlh.rot_mat_dt.unwrap() * -Vector3::z();
+    // The DCM rates are estimated by finite differences over 2 ms.
+    assert_abs_diff_eq!(ntw_velocity, 0.002 * Vector3::y(), epsilon = 1e-8);
+    assert_abs_diff_eq!(lvlh_velocity, 0.0005 * Vector3::y(), epsilon = 1e-8);
+    assert!(inertial.rot_mat_dt.is_none());
+
+    // A tiny out-of-plane velocity must not move the node to -X.
+    orbit.velocity_km_s.z = -1e-20;
+    assert_abs_diff_eq!(orbit.raan_deg().unwrap(), 0., epsilon = 1e-12);
+    assert_abs_diff_eq!(orbit.aop_deg().unwrap(), 180., epsilon = 1e-12);
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn gh892_undefined_axes() {
+    let epoch = Epoch::from_tdb_seconds(0.);
+    let earth = EARTH_ICRS.with_mu_km3_s2(343_000.);
+    let mut orbit = Orbit::new(7000., 0., 0., 0., 7., 0., epoch, earth);
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::EQW).is_err());
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::PQW).is_err());
+    orbit.velocity_km_s = Vector3::x();
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::NTW).is_err());
+    orbit.velocity_km_s = Vector3::zeros();
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::TNW).is_err());
+    assert!(orbit.dcm3x3_to_inertial(LocalFrame::VNC).is_err());
 }

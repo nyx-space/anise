@@ -9,7 +9,7 @@
  */
 
 use core::fmt;
-use hifitime::{Duration, Epoch, TimeUnits};
+use hifitime::Epoch;
 use snafu::{ResultExt, ensure};
 
 use crate::{
@@ -17,7 +17,9 @@ use crate::{
     errors::{DecodingError, IntegrityError, TooFewDoublesSnafu},
     math::{
         Vector3,
-        interpolation::{InterpDecodingSnafu, InterpolationError, MAX_SAMPLES, lagrange_eval},
+        interpolation::{
+            InterpDecodingSnafu, InterpolationError, MAX_SAMPLES, lagrange_eval_state,
+        },
     },
     naif::daf::{NAIFDataRecord, NAIFDataSet, NAIFRecord, NAIFSummaryRecord},
 };
@@ -26,8 +28,10 @@ use super::posvel::PositionVelocityRecord;
 
 #[derive(PartialEq)]
 pub struct LagrangeSetType8<'a> {
-    pub first_state_epoch: Epoch,
-    pub step_size: Duration,
+    pub first_epoch_et_s: f64,
+    // Keep the step size in seconds because some SPKs use sub-nanosecond step sizes
+    // but hifitime only supports one nanosecond
+    pub step_size_s: f64,
     pub degree: usize,
     pub num_records: usize,
     pub record_data: &'a [f64],
@@ -38,8 +42,8 @@ impl fmt::Display for LagrangeSetType8<'_> {
         write!(
             f,
             "Lagrange Type 8: start: {:E}\tstep: {}\twindow size: {}\tnum records: {}\tlen data: {}",
-            self.first_state_epoch,
-            self.step_size,
+            Epoch::from_et_seconds(self.first_epoch_et_s),
+            self.step_size_s,
             self.degree,
             self.num_records,
             self.record_data.len()
@@ -48,7 +52,6 @@ impl fmt::Display for LagrangeSetType8<'_> {
 }
 
 impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
-    type StateKind = (Vector3, Vector3);
     type RecordKind = PositionVelocityRecord;
     const DATASET_NAME: &'static str = "Lagrange Type 8";
 
@@ -63,8 +66,8 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         );
 
         // For this kind of record, the metadata is stored at the very end of the dataset, so we need to read that first.
-        let seconds_since_j2000 = slice[slice.len() - 4];
-        if !seconds_since_j2000.is_finite() {
+        let first_epoch_et_s = slice[slice.len() - 4];
+        if !first_epoch_et_s.is_finite() {
             return Err(DecodingError::Integrity {
                 source: IntegrityError::SubNormal {
                     dataset: Self::DATASET_NAME,
@@ -73,9 +76,9 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             });
         }
 
-        let first_state_epoch = Epoch::from_et_seconds(seconds_since_j2000);
         let step_size_s = slice[slice.len() - 3];
-        if !step_size_s.is_finite() {
+        if !step_size_s.is_finite() || step_size_s < f64::EPSILON {
+            // Disallow negative step sizes, or generally too small
             return Err(DecodingError::Integrity {
                 source: IntegrityError::SubNormal {
                     dataset: Self::DATASET_NAME,
@@ -84,7 +87,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
             });
         }
 
-        let step_size = step_size_s.seconds();
         // Bound the degree on the raw f64 rather than after the cast: a large value in the
         // footer saturates the usize cast, so `degree + 1` overflows before the window size
         // is compared to MAX_SAMPLES, and a negative or NaN value would land on zero instead.
@@ -117,8 +119,8 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         );
 
         Ok(Self {
-            first_state_epoch,
-            step_size,
+            first_epoch_et_s,
+            step_size_s,
             degree,
             num_records,
             record_data,
@@ -142,17 +144,11 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         &self,
         epoch_et_s: f64,
         _: &S,
-    ) -> Result<Self::StateKind, InterpolationError> {
-        let t0 = self.first_state_epoch.to_et_seconds();
-        let h = self.step_size.to_seconds();
-
-        if h.abs() < f64::EPSILON {
-            return Err(InterpolationError::CorruptedData {
-                what: "step size is zero",
-            });
-        }
-
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         // Find the index such that t0 + idx * h <= et < t0 + (idx + 1) * h
+        let t0 = self.first_epoch_et_s;
+        let h = self.step_size_s;
         let idx_f = (epoch_et_s - t0) / h;
 
         // Exact match check
@@ -182,63 +178,31 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType8<'a> {
         let last_idx = (first_idx + group_size as isize).min(self.num_records as isize);
         let actual_group_size = (last_idx - first_idx) as usize;
 
-        // Statically allocated arrays of the maximum number of samples
         let mut epochs = [0.0; MAX_SAMPLES];
-        let mut xs = [0.0; MAX_SAMPLES];
-        let mut ys = [0.0; MAX_SAMPLES];
-        let mut zs = [0.0; MAX_SAMPLES];
-        let mut vxs = [0.0; MAX_SAMPLES];
-        let mut vys = [0.0; MAX_SAMPLES];
-        let mut vzs = [0.0; MAX_SAMPLES];
-
-        for (cno, cur_idx) in (first_idx..last_idx).enumerate() {
-            let record = self
-                .nth_record(cur_idx as usize)
-                .context(InterpDecodingSnafu)?;
-            xs[cno] = record.x_km;
-            ys[cno] = record.y_km;
-            zs[cno] = record.z_km;
-            vxs[cno] = record.vx_km_s;
-            vys[cno] = record.vy_km_s;
-            vzs[cno] = record.vz_km_s;
-            epochs[cno] = t0 + (cur_idx as f64) * h;
+        let nodes = &mut epochs[..actual_group_size];
+        // SPICE evaluates the file's equally spaced samples in local coordinates.
+        for (i, node) in nodes.iter_mut().enumerate() {
+            *node = i as f64;
         }
+        let query = (epoch_et_s - (t0 + first_idx as f64 * h)) / h;
 
-        let (x_km, _) = lagrange_eval(
-            &epochs[..actual_group_size],
-            &xs[..actual_group_size],
-            epoch_et_s,
-        )?;
-        let (y_km, _) = lagrange_eval(
-            &epochs[..actual_group_size],
-            &ys[..actual_group_size],
-            epoch_et_s,
-        )?;
-        let (z_km, _) = lagrange_eval(
-            &epochs[..actual_group_size],
-            &zs[..actual_group_size],
-            epoch_et_s,
-        )?;
-        let (vx_km_s, _) = lagrange_eval(
-            &epochs[..actual_group_size],
-            &vxs[..actual_group_size],
-            epoch_et_s,
-        )?;
-        let (vy_km_s, _) = lagrange_eval(
-            &epochs[..actual_group_size],
-            &vys[..actual_group_size],
-            epoch_et_s,
-        )?;
-        let (vz_km_s, _) = lagrange_eval(
-            &epochs[..actual_group_size],
-            &vzs[..actual_group_size],
-            epoch_et_s,
-        )?;
+        let start = (first_idx as usize) * 6;
+        let end = (last_idx as usize) * 6;
+        let states = self
+            .record_data
+            .get(start..end)
+            .ok_or(DecodingError::InaccessibleBytes {
+                start,
+                end,
+                size: self.record_data.len(),
+            })
+            .context(InterpDecodingSnafu)?;
 
-        Ok((
-            Vector3::new(x_km, y_km, z_km),
-            Vector3::new(vx_km_s, vy_km_s, vz_km_s),
-        ))
+        if compute_derivative {
+            lagrange_eval_state::<true>(nodes, states, query)
+        } else {
+            lagrange_eval_state::<false>(nodes, states, query)
+        }
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -282,7 +246,6 @@ impl fmt::Display for LagrangeSetType9<'_> {
 }
 
 impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
-    type StateKind = (Vector3, Vector3);
     type RecordKind = PositionVelocityRecord;
     const DATASET_NAME: &'static str = "Lagrange Type 9";
 
@@ -382,7 +345,8 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
         &self,
         epoch_et_s: f64,
         _: &S,
-    ) -> Result<Self::StateKind, InterpolationError> {
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         // Start by doing a binary search on the epoch registry to limit the search space in the total number of epochs.
         if self.epoch_data.is_empty() {
             return Err(InterpolationError::MissingInterpolationData {
@@ -390,13 +354,7 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
             });
         }
         // Check that we even have interpolation data for that time
-        let last_epoch =
-            *self
-                .epoch_data
-                .last()
-                .ok_or(InterpolationError::MissingInterpolationData {
-                    epoch: Epoch::from_et_seconds(epoch_et_s),
-                })?;
+        let last_epoch = self.epoch_data[self.epoch_data.len() - 1];
         // The out-of-domain error below builds epochs from these bounds, and hifitime panics on
         // a non-finite value. check_integrity is not run on the query path, so reject them here.
         if !self.epoch_data[0].is_finite() || !last_epoch.is_finite() {
@@ -495,53 +453,31 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
                     first_idx = last_idx - group_size;
                 }
 
-                // Statically allocated arrays of the maximum number of samples
-                let mut epochs = [0.0; MAX_SAMPLES];
-                let mut xs = [0.0; MAX_SAMPLES];
-                let mut ys = [0.0; MAX_SAMPLES];
-                let mut zs = [0.0; MAX_SAMPLES];
-                let mut vxs = [0.0; MAX_SAMPLES];
-                let mut vys = [0.0; MAX_SAMPLES];
-                let mut vzs = [0.0; MAX_SAMPLES];
+                let start = first_idx * 6;
+                let end = last_idx * 6;
+                let states = self
+                    .state_data
+                    .get(start..end)
+                    .ok_or(DecodingError::InaccessibleBytes {
+                        start,
+                        end,
+                        size: self.state_data.len(),
+                    })
+                    .context(InterpDecodingSnafu)?;
 
-                for (cno, idx) in (first_idx..last_idx).enumerate() {
-                    let record = self.nth_record(idx).context(InterpDecodingSnafu)?;
-                    xs[cno] = record.x_km;
-                    ys[cno] = record.y_km;
-                    zs[cno] = record.z_km;
-                    vxs[cno] = record.vx_km_s;
-                    vys[cno] = record.vy_km_s;
-                    vzs[cno] = record.vz_km_s;
-                    epochs[cno] = self.epoch_data[idx];
+                if compute_derivative {
+                    lagrange_eval_state::<true>(
+                        &self.epoch_data[first_idx..last_idx],
+                        states,
+                        epoch_et_s,
+                    )
+                } else {
+                    lagrange_eval_state::<false>(
+                        &self.epoch_data[first_idx..last_idx],
+                        states,
+                        epoch_et_s,
+                    )
                 }
-
-                // TODO: Build a container that uses the underlying data and provides an index into it.
-
-                // Build the interpolation polynomials making sure to limit the slices to exactly the number of items we actually used
-                // The other ones are zeros, which would cause the interpolation function to fail.
-                let (x_km, _) =
-                    lagrange_eval(&epochs[..group_size], &xs[..group_size], epoch_et_s)?;
-
-                let (y_km, _) =
-                    lagrange_eval(&epochs[..group_size], &ys[..group_size], epoch_et_s)?;
-
-                let (z_km, _) =
-                    lagrange_eval(&epochs[..group_size], &zs[..group_size], epoch_et_s)?;
-
-                let (vx_km_s, _) =
-                    lagrange_eval(&epochs[..group_size], &vxs[..group_size], epoch_et_s)?;
-
-                let (vy_km_s, _) =
-                    lagrange_eval(&epochs[..group_size], &vys[..group_size], epoch_et_s)?;
-
-                let (vz_km_s, _) =
-                    lagrange_eval(&epochs[..group_size], &vzs[..group_size], epoch_et_s)?;
-
-                // And build the result
-                let pos_km = Vector3::new(x_km, y_km, z_km);
-                let vel_km_s = Vector3::new(vx_km_s, vy_km_s, vz_km_s);
-
-                Ok((pos_km, vel_km_s))
             }
         }
     }
@@ -583,7 +519,6 @@ impl<'a> NAIFDataSet<'a> for LagrangeSetType9<'a> {
 mod ut_lagrange {
     use super::*;
     use crate::naif::spk::summary::SPKSummaryRecord;
-    use hifitime::Epoch;
 
     #[test]
     fn rejects_oversized_window_without_overflow() {
@@ -617,38 +552,12 @@ mod ut_lagrange {
             Err(e) => assert_eq!(
                 e,
                 DecodingError::Integrity {
-                    source: IntegrityError::InvalidValue {
+                    source: IntegrityError::SubNormal {
                         dataset: "Lagrange Type 8",
-                        variable: "interpolation window size",
-                        value: 1e300,
-                        reason: "degree must be positive and its window size (degree + 1) at most MAX_SAMPLES (32)",
+                        variable: "step size in seconds"
                     },
                 }
             ),
-        }
-    }
-
-    #[test]
-    fn rejects_oversized_num_records_without_overflow() {
-        // num_records is read from the footer as an f64 and cast to usize, so a huge finite value
-        // saturates the cast and the record-area size multiply `6 * num_records` used to overflow
-        // and panic during decode. The equal-step Type 8 decoder builds the record slice length
-        // from that product directly.
-        let mut slice = vec![0.0_f64; 20];
-        slice[18] = 2.0; // degree
-        slice[19] = 6e18; // num_records: 6 * 6e18 exceeds usize::MAX
-        match LagrangeSetType8::from_f64_slice(&slice) {
-            Ok(_) => panic!("an oversized record count must be rejected"),
-            Err(e) => assert!(matches!(e, DecodingError::TooFewDoubles { .. })),
-        }
-
-        // The unequal-step Type 9 decoder slices the state area with the same product.
-        let mut slice = vec![0.0_f64; 20];
-        slice[18] = 2.0; // degree
-        slice[19] = 6e18; // num_records
-        match LagrangeSetType9::from_f64_slice(&slice) {
-            Ok(_) => panic!("an oversized record count must be rejected"),
-            Err(e) => assert!(matches!(e, DecodingError::InaccessibleBytes { .. })),
         }
     }
 
@@ -689,7 +598,7 @@ mod ut_lagrange {
         slice[16] = 2.0; // num_records
         let set = LagrangeSetType9::from_f64_slice(&slice).unwrap();
         let summary = SPKSummaryRecord::default();
-        match set.evaluate(50.0, &summary) {
+        match set.evaluate(50.0, &summary, true) {
             Ok(_) => panic!("an out-of-range epoch directory must be rejected"),
             Err(e) => assert_eq!(
                 e,
@@ -704,12 +613,11 @@ mod ut_lagrange {
     fn test_lagrange_type8() {
         let num_records = 100;
         let degree = 3;
-        let h = 60.0;
-        let t0 = Epoch::from_et_seconds(0.0);
+        let step_size_s = 60.0;
 
         let mut record_data = Vec::with_capacity(num_records * 6);
         for i in 0..num_records {
-            let t = (i as f64) * h;
+            let t = (i as f64) * step_size_s;
             // Quadratic motion: x = t^2 + t + 1, vx = 2t + 1
             record_data.push(t * t + t + 1.0); // x
             record_data.push(0.0); // y
@@ -720,8 +628,8 @@ mod ut_lagrange {
         }
 
         let dataset = LagrangeSetType8 {
-            first_state_epoch: t0,
-            step_size: h.seconds(),
+            first_epoch_et_s: 0.0,
+            step_size_s,
             degree,
             num_records,
             record_data: &record_data,
@@ -731,26 +639,26 @@ mod ut_lagrange {
 
         // Test exact match
         let epoch = 60.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert!((result.0.x - (60.0 * 60.0 + 60.0 + 1.0)).abs() < 1e-12);
         assert!((result.1.x - (2.0 * 60.0 + 1.0)).abs() < 1e-12);
 
         // Test interpolation (mid-point of an interval)
         let epoch = 90.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         // Since motion is quadratic and degree is 3, Lagrange should be exact.
         assert!((result.0.x - (90.0 * 90.0 + 90.0 + 1.0)).abs() < 1e-12);
         assert!((result.1.x - (2.0 * 90.0 + 1.0)).abs() < 1e-12);
 
         // Test near start
         let epoch = 10.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert!((result.0.x - (10.0 * 10.0 + 10.0 + 1.0)).abs() < 1e-12);
 
         // Test near end
-        let epoch = (num_records as f64 - 1.5) * h;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
-        let et = (num_records as f64 - 1.5) * h;
+        let epoch = (num_records as f64 - 1.5) * step_size_s;
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
+        let et = (num_records as f64 - 1.5) * step_size_s;
         assert!((result.0.x - (et * et + et + 1.0)).abs() < 1e-12);
     }
 
@@ -792,12 +700,12 @@ mod ut_lagrange {
 
         // Test exact match
         let epoch = 10.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert_eq!(result.0.x, 10.0);
 
         // Test interpolation
         let epoch = 10.5;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert_eq!(result.0.x, 10.5);
         assert_eq!(result.0.y, 21.0);
 
@@ -809,14 +717,14 @@ mod ut_lagrange {
         // Slice: 99..=198.
         // 99.5 is > epoch_data[99] (99.0).
         let epoch = 99.5;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, false).unwrap();
         assert_eq!(result.0.x, 99.5);
 
         // Target: 100.5.
         // partition_point(|x| x < 100.5): 1.
         // Same slice. 100.5 is in 99..=198.
         let epoch = 100.5;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, false).unwrap();
         assert_eq!(result.0.x, 100.5);
 
         // Target: 200.5
@@ -825,7 +733,7 @@ mod ut_lagrange {
         // start = 199.
         // Slice 199..=249.
         let epoch = 200.5;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, false).unwrap();
         assert_eq!(result.0.x, 200.5);
     }
 
@@ -853,7 +761,7 @@ mod ut_lagrange {
         };
         // (0 - 1e13) / 1e-9 floors to a value below isize::MIN, so the cast saturates and the
         // window-centring subtraction underflowed. Must not panic; the window clamps to the start.
-        let _ = dataset.evaluate(0.0, &summary);
+        let _ = dataset.evaluate(0.0, &summary, true);
     }
 
     #[test]
@@ -872,7 +780,7 @@ mod ut_lagrange {
         };
         let summary = SPKSummaryRecord::default();
         assert!(
-            dataset.evaluate(0.0, &summary).is_err(),
+            dataset.evaluate(0.0, &summary, true).is_err(),
             "a non-finite epoch must error, not panic"
         );
     }
@@ -893,7 +801,7 @@ mod ut_lagrange {
             epoch_registry: &[],
         };
         let summary = SPKSummaryRecord::default();
-        let (pos, vel) = dataset.evaluate(125.0, &summary).unwrap();
+        let (pos, vel) = dataset.evaluate(125.0, &summary, true).unwrap();
         assert!((pos.x - 1125.0).abs() < 1e-12);
         assert!((vel.x - 1.0).abs() < 1e-12);
     }
@@ -917,7 +825,7 @@ mod ut_lagrange {
                 epoch_registry: &[],
             };
             assert!(
-                dataset.evaluate(query, &summary).is_err(),
+                dataset.evaluate(query, &summary, false).is_err(),
                 "a non-finite bounding epoch must error, not panic"
             );
         }

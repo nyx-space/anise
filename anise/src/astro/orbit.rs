@@ -98,9 +98,11 @@ impl Orbit {
             ParabolicEccentricitySnafu { limit: ECC_EPSILON }
         );
         if ecc > 1.0 {
-            let ta_deg = between_0_360(ta_deg);
+            // The true anomaly of a hyperbola is bounded by the asymptotes on both legs, so compare
+            // its magnitude in [-180, 180]: wrapping to [0, 360) would reject every inbound state.
+            let ta_deg = between_pm_180(ta_deg);
             ensure!(
-                ta_deg <= (PI - (1.0 / ecc).acos()).to_degrees(),
+                ta_deg.abs() <= (PI - (1.0 / ecc).acos()).to_degrees(),
                 HyperbolicTrueAnomalySnafu { ta_deg }
             );
         }
@@ -527,6 +529,12 @@ impl Orbit {
     ///
     /// :rtype: DCM
     pub fn dcm3x3_from_vnc_to_inertial(&self) -> PhysicsResult<DCM> {
+        ensure!(
+            self.vmag_km_s() > f64::EPSILON,
+            VelocitySnafu {
+                action: "cannot compute VNC with zero velocity"
+            }
+        );
         let v = self.velocity_km_s / self.vmag_km_s();
         let n = self.hvec()? / self.hmag()?;
         let c = v.cross(&n);
@@ -579,6 +587,72 @@ impl Orbit {
         })
     }
 
+    /// Builds the rotation matrix that rotates from this state's inertial frame to this state's TNW frame (tangential, orbit normal, cross)
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute \hat{t} = \hat{v}, \hat{w} = \hat{h}, the unit vectors of velocity and orbital momentum.
+    /// 2. Compute \hat{n} = \hat{w} \times \hat{t}
+    /// 3. Build the DCM with columns [\hat{t}, \hat{n}, \hat{w}]
+    /// 4. Return the DCM structure.
+    ///
+    /// :rtype: DCM
+    pub fn dcm3x3_from_tnw_to_inertial(&self) -> PhysicsResult<DCM> {
+        ensure!(
+            self.vmag_km_s() > f64::EPSILON,
+            VelocitySnafu {
+                action: "cannot compute TNW with zero velocity"
+            }
+        );
+        let t = self.velocity_km_s / self.vmag_km_s();
+        let w = self.hvec()? / self.hmag()?;
+        let n = w.cross(&t);
+        let rot_mat = Matrix3::from_columns(&[t, n, w]);
+
+        Ok(DCM {
+            rot_mat,
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the rotation matrix that rotates from this state's inertial frame to this state's TNW frame (tangential, orbit normal, cross)
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute \hat{t} = \hat{v}, \hat{w} = \hat{h}, the unit vectors of velocity and orbital momentum.
+    /// 2. Compute \hat{n} = \hat{w} \times \hat{t}
+    /// 3. Build the DCM with columns [\hat{t}, \hat{n}, \hat{w}]
+    /// 4. Compute the difference between the DCMs of the pre and post states (+/- 1 ms), to build the DCM time derivative
+    /// 5. Return the DCM structure with a 6x6 DCM with the time derivative of the TNW frame set.
+    ///
+    /// :rtype: DCM
+    pub fn dcm_from_tnw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let rot_mat_dt = if let Ok(pre) = self.at_epoch(self.epoch - Unit::Millisecond * 1) {
+            if let Ok(post) = self.at_epoch(self.epoch + Unit::Millisecond * 1) {
+                let dcm_pre = pre.dcm3x3_from_tnw_to_inertial()?;
+                let dcm_post = post.dcm3x3_from_tnw_to_inertial()?;
+                Some(500.0 * (dcm_post.rot_mat - dcm_pre.rot_mat))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(DCM {
+            rot_mat: self.dcm3x3_from_tnw_to_inertial()?.rot_mat,
+            rot_mat_dt,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
     /// Returns the DCM to rotate this orbit from the provided local frame to the inertial frame.
     ///
     /// :type local_frame: LocalFrame
@@ -586,14 +660,284 @@ impl Orbit {
     #[cfg(feature = "analysis")]
     pub fn dcm_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
         match local_frame {
+            LocalFrame::RIC => self.dcm_from_ric_to_inertial(),
+            LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
+            LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
+            LocalFrame::TNW => self.dcm_from_tnw_to_inertial(),
+            LocalFrame::NTW => self.dcm_from_ntw_to_inertial(),
+            LocalFrame::LVLH => self.dcm_from_lvlh_to_inertial(),
+            _ => self.dcm3x3_to_inertial(local_frame),
+        }
+    }
+
+    /// Returns the instantaneous local axes of an inertial state without transport.
+    ///
+    /// :type local_frame: LocalFrame
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_to_inertial(&self, local_frame: LocalFrame) -> PhysicsResult<DCM> {
+        match local_frame {
             LocalFrame::Inertial => Ok(DCM::identity(
                 self.frame.orientation_id,
                 self.frame.orientation_id,
             )),
-            LocalFrame::RIC => self.dcm_from_ric_to_inertial(),
-            LocalFrame::RCN => self.dcm_from_rcn_to_inertial(),
-            LocalFrame::VNC => self.dcm_from_vnc_to_inertial(),
+            LocalFrame::RIC | LocalFrame::RICInertial => self.dcm3x3_from_ric_to_inertial(),
+            LocalFrame::RCN => self.dcm3x3_from_rcn_to_inertial(),
+            LocalFrame::VNC | LocalFrame::VNCInertial => self.dcm3x3_from_vnc_to_inertial(),
+            LocalFrame::TNW | LocalFrame::TNWInertial => self.dcm3x3_from_tnw_to_inertial(),
+            LocalFrame::NTW | LocalFrame::NTWInertial => self.dcm3x3_from_ntw_to_inertial(),
+            LocalFrame::LVLH | LocalFrame::LVLHInertial => self.dcm3x3_from_lvlh_to_inertial(),
+            LocalFrame::EQW => self.dcm3x3_from_eqw_to_inertial(),
+            LocalFrame::PQW => self.dcm3x3_from_pqw_to_inertial(),
         }
+    }
+
+    /// Builds the DCM from NTW to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit velocity T and orbital normal H.
+    /// 2. Compute N = T × H.
+    /// 3. Build the DCM with columns [N, T, H].
+    /// 4. Compute the DCM time derivative from the pre and post states (+/- 1 ms).
+    /// 5. Return the DCM structure with the time derivative if both states can be computed.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let rot_mat_dt = if let Ok(pre) = self.at_epoch(self.epoch - Unit::Millisecond * 1) {
+            if let Ok(post) = self.at_epoch(self.epoch + Unit::Millisecond * 1) {
+                let dcm_pre = pre.dcm3x3_from_ntw_to_inertial()?;
+                let dcm_post = post.dcm3x3_from_ntw_to_inertial()?;
+                Some(500.0 * (dcm_post.rot_mat - dcm_pre.rot_mat))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(DCM {
+            rot_mat: self.dcm3x3_from_ntw_to_inertial()?.rot_mat,
+            rot_mat_dt,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from NTW to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit velocity T and orbital normal H.
+    /// 2. Compute N = T × H.
+    /// 3. Build the DCM with columns [N, T, H].
+    /// 4. Return the DCM structure.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_ntw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let vmag = self.vmag_km_s();
+        ensure!(
+            vmag.is_finite() && vmag > f64::EPSILON,
+            VelocitySnafu {
+                action: "cannot compute NTW with zero velocity"
+            }
+        );
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let t = self.velocity_km_s / vmag;
+        let n = t.cross(&h);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[n, t, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from LVLH to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute Z as the negative unit radius and Y as the negative unit orbital normal.
+    /// 2. Compute X = Y × Z.
+    /// 3. Build the DCM with columns [X, Y, Z].
+    /// 4. Compute the DCM time derivative from the pre and post states (+/- 1 ms).
+    /// 5. Return the DCM structure with the time derivative if both states can be computed.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let rot_mat_dt = if let Ok(pre) = self.at_epoch(self.epoch - Unit::Millisecond * 1) {
+            if let Ok(post) = self.at_epoch(self.epoch + Unit::Millisecond * 1) {
+                let dcm_pre = pre.dcm3x3_from_lvlh_to_inertial()?;
+                let dcm_post = post.dcm3x3_from_lvlh_to_inertial()?;
+                Some(500.0 * (dcm_post.rot_mat - dcm_pre.rot_mat))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(DCM {
+            rot_mat: self.dcm3x3_from_lvlh_to_inertial()?.rot_mat,
+            rot_mat_dt,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from LVLH to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute Z as the negative unit radius and Y as the negative unit orbital normal.
+    /// 2. Compute X = Y × Z.
+    /// 3. Build the DCM with columns [X, Y, Z].
+    /// 4. Return the DCM structure.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_lvlh_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let rmag = self.rmag_km();
+        ensure!(
+            rmag.is_finite() && rmag > f64::EPSILON,
+            RadiusSnafu {
+                action: "cannot compute LVLH with invalid radius"
+            }
+        );
+        let z = -self.radius_km / rmag;
+        let y = -h;
+        let x = y.cross(&z);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[x, y, z]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from EQW to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit orbital normal H.
+    /// 2. Compute E as the unit ascending node (Z × H), and Q = H × E.
+    /// 3. Build the DCM with columns [E, Q, H].
+    /// 4. Return the DCM structure.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_eqw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let e = Vector3::z().cross(&h);
+        let emag = e.norm();
+        if !emag.is_finite() || emag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: emag,
+                    msg: "undefined ascending node",
+                },
+            });
+        }
+        let e = e / emag;
+        let q = h.cross(&e);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[e, q, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
+    }
+
+    /// Builds the DCM from PQW to the state's inertial frame.
+    ///
+    /// # Frame warning
+    /// If the state is NOT in an inertial frame, then this computation is INVALID.
+    ///
+    /// # Algorithm
+    /// 1. Compute the unit orbital normal H.
+    /// 2. Compute P as the unit eccentricity vector, and Q = H × P.
+    /// 3. Build the DCM with columns [P, Q, H].
+    /// 4. Return the DCM structure.
+    ///
+    /// :rtype: DCM
+    #[cfg(feature = "analysis")]
+    pub fn dcm3x3_from_pqw_to_inertial(&self) -> PhysicsResult<DCM> {
+        let h = self.hvec()?;
+        let hmag = h.norm();
+        if !hmag.is_finite() || hmag <= f64::EPSILON {
+            return Err(PhysicsError::AppliedMath {
+                source: MathError::DomainError {
+                    value: hmag,
+                    msg: "undefined orbital normal",
+                },
+            });
+        }
+        let h = h / hmag;
+        let eccentricity = self.evec()?;
+        let ecc = eccentricity.norm();
+        if !ecc.is_finite() {
+            return Err(PhysicsError::InfiniteValue {
+                action: "define PQW periapsis",
+            });
+        }
+        if ecc < ECC_EPSILON {
+            return Err(PhysicsError::Circular {
+                action: "define PQW periapsis",
+                limit: ECC_EPSILON,
+            });
+        }
+        let p = eccentricity / ecc;
+        let q = h.cross(&p);
+        Ok(DCM {
+            rot_mat: Matrix3::from_columns(&[p, q, h]),
+            rot_mat_dt: None,
+            from: uuid_from_epoch(self.frame.orientation_id, self.epoch),
+            to: self.frame.orientation_id,
+        })
     }
 
     /// Creates a new Orbit around the provided Celestial or Geoid frame from the Keplerian orbital elements.
@@ -899,13 +1243,25 @@ impl Orbit {
         Ok(me)
     }
 
-    /// Returns the argument of periapsis in degrees
+    /// Returns the argument of periapsis in degrees.
+    /// For equatorial orbits, measure periapsis from +X in the direction of motion.
     ///
     /// :rtype: float
     pub fn aop_deg(&self) -> PhysicsResult<f64> {
-        let n = Vector3::new(0.0, 0.0, 1.0).cross(&self.hvec()?);
+        let h = self.hvec()?;
+        let n = Vector3::z().cross(&h);
+        if n.norm() <= f64::EPSILON && h.z.abs() > f64::EPSILON && self.ecc()? >= ECC_EPSILON {
+            // RAAN is zero for equatorial orbits. Preserve the direction of periapsis.
+            let e = self.evec()?;
+            let y = if h.z > 0.0 { e.y } else { -e.y };
+            return Ok(between_0_360(y.atan2(e.x).to_degrees()));
+        }
         let cos_aop = n.dot(&self.evec()?) / (n.norm() * self.ecc()?);
-        let aop = if cos_aop.is_nan() { 0.0 } else { cos_aop.clamp(-1.0, 1.0).acos() };
+        let aop = if cos_aop.is_nan() {
+            0.0
+        } else {
+            cos_aop.clamp(-1.0, 1.0).acos()
+        };
         if self.evec()?[2] < 0.0 {
             Ok((TAU - aop).to_degrees())
         } else {
@@ -959,10 +1315,13 @@ impl Orbit {
     /// :rtype: float
     pub fn raan_deg(&self) -> PhysicsResult<f64> {
         let n = Vector3::new(0.0, 0.0, 1.0).cross(&self.hvec()?);
+        if n.norm() <= f64::EPSILON {
+            return Ok(0.0);
+        }
         let cos_raan = n[0] / n.norm();
         let raan = cos_raan.acos();
         if raan.is_nan() {
-            if cos_raan > 1.0 { Ok(180.0) } else { Ok(0.0) }
+            if cos_raan < -1.0 { Ok(180.0) } else { Ok(0.0) }
         } else if n[1] < 0.0 {
             Ok((TAU - raan).to_degrees())
         } else {
@@ -1394,25 +1753,21 @@ impl Orbit {
 
         // Convert cartesian state to equinoctial
         let mu_km3_s2 = self.frame.mu_km3_s2()?;
-        let [p_km, f, g, h, k, true_lon_deg] = cartesian_to_modified_equinoctial(
-            self.radius_km,
-            self.velocity_km_s,
-            mu_km3_s2,
-        )?;
+        let [p_km, f, g, h, k, true_lon_deg] =
+            cartesian_to_modified_equinoctial(self.radius_km, self.velocity_km_s, mu_km3_s2)?;
 
         // Advance orbit angle
         let mean_motion_rad_s = modified_equinoctial_to_mean_motion(mu_km3_s2, p_km, f, g)?;
         let longitude_peri_rad = g.atan2(f); // aop + raan
         let true_anomaly_old_rad = true_lon_deg.to_radians() - longitude_peri_rad;
         let eccentricity = (f.powi(2) + g.powi(2)).sqrt();
-        let mean_anomaly_old_rad = true_anomaly_to_mean_anomaly_rad(
-            true_anomaly_old_rad, eccentricity
-        ).map_err(|e| PhysicsError::AppliedMath { source: e })?;
-        let mean_anomaly_new_rad = mean_anomaly_old_rad
-            + mean_motion_rad_s * (new_epoch - self.epoch).to_seconds();
-        let true_anomaly_new_rad = mean_anomaly_to_true_anomaly_rad(
-            mean_anomaly_new_rad, eccentricity
-        )?;
+        let mean_anomaly_old_rad =
+            true_anomaly_to_mean_anomaly_rad(true_anomaly_old_rad, eccentricity)
+                .map_err(|e| PhysicsError::AppliedMath { source: e })?;
+        let mean_anomaly_new_rad =
+            mean_anomaly_old_rad + mean_motion_rad_s * (new_epoch - self.epoch).to_seconds();
+        let true_anomaly_new_rad =
+            mean_anomaly_to_true_anomaly_rad(mean_anomaly_new_rad, eccentricity)?;
         let new_true_lon_deg = (true_anomaly_new_rad + longitude_peri_rad).to_degrees();
 
         Self::try_from_modified_equinoctial(
@@ -1593,6 +1948,24 @@ impl Orbit {
         rslt.frame.strip();
         Ok(rslt)
     }
+
+    /// Returns a Cartesian state representing the TNW difference between self and other, in position and velocity (with transport theorem).
+    /// Refer to dcm_from_tnw_to_inertial for details on the TNW frame.
+    ///
+    /// # Algorithm
+    /// 1. Compute the difference between `other` and `self`
+    /// 2. Compute the TNW DCM of `self`
+    /// 3. Rotate the difference into the TNW frame of `self`
+    /// 4. Strip the astrodynamical information from the frame, enabling only computations from `CartesianState`
+    ///
+    /// :type other: Orbit
+    /// :rtype: Orbit
+    pub fn tnw_difference(&self, other: &Self) -> PhysicsResult<Self> {
+        let mut rslt = (self.dcm_from_tnw_to_inertial()?.transpose() * (*other - *self)?)?;
+        rslt.frame.strip();
+        Ok(rslt)
+    }
+
     /// Returns a Cartesian state representing the RIC difference between self and other, in position and velocity (with transport theorem).
     /// Refer to dcm_from_ric_to_inertial for details on the RIC frame.
     /// The `unchecked` variant does not check that both epochs match!
@@ -1607,6 +1980,24 @@ impl Orbit {
     /// :rtype: Orbit
     pub fn ric_difference_unchecked(&self, other: &Self) -> PhysicsResult<Self> {
         let mut rslt = (self.dcm_from_ric_to_inertial()?.transpose() * other.sub_unchecked(self))?;
+        rslt.frame.strip();
+        Ok(rslt)
+    }
+
+    /// Returns a Cartesian state representing the TNW difference between self and other, in position and velocity (with transport theorem).
+    /// Refer to dcm_from_tnw_to_inertial for details on the TNW frame.
+    /// The `unchecked` variant does not check that both epochs match!
+    ///
+    /// # Algorithm
+    /// 1. Compute the difference between `other` and `self`
+    /// 2. Compute the TNW DCM of `self`
+    /// 3. Rotate the difference into the TNW frame of `self`
+    /// 4. Strip the astrodynamical information from the frame, enabling only computations from `CartesianState`
+    ///
+    /// :type other: Orbit
+    /// :rtype: Orbit
+    pub fn tnw_difference_unchecked(&self, other: &Self) -> PhysicsResult<Self> {
+        let mut rslt = (self.dcm_from_tnw_to_inertial()?.transpose() * other.sub_unchecked(self))?;
         rslt.frame.strip();
         Ok(rslt)
     }

@@ -54,7 +54,7 @@ pub enum VectorExpr {
     },
     /// Negate a vector
     Negate(Box<Self>),
-    /// Vector projection of a onto b
+    /// Vector projection of a onto b, returns the zero vector if the norm of b is less than 1e-12
     VecProjection {
         a: Box<Self>,
         b: Box<Self>,
@@ -144,7 +144,12 @@ impl VectorExpr {
                 let vec_a = a.evaluate(epoch, almanac)?;
                 let vec_b = b.evaluate(epoch, almanac)?;
 
-                Ok(vec_a.dot(&vec_b) * vec_b)
+                let norm_squared = vec_b.norm_squared();
+                if norm_squared < 1e-12 {
+                    Ok(Vector3::zeros())
+                } else {
+                    Ok((vec_a.dot(&vec_b) / norm_squared) * vec_b)
+                }
             }
             Self::Project { v, frame, plane } => {
                 let dcm = frame.evaluate(epoch, almanac)?;
@@ -152,7 +157,7 @@ impl VectorExpr {
                 let vector = v.evaluate(epoch, almanac)?;
 
                 if let Some(plane) = plane {
-                    Ok(dcm * plane.mask() * vector)
+                    Ok(plane.mask() * (dcm * vector))
                 } else {
                     Ok(dcm * vector)
                 }
@@ -165,5 +170,73 @@ impl VectorExpr {
                 Ok(dcm * vector)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod ut_vector_expr {
+    use super::*;
+    use hifitime::Epoch;
+
+    fn fixed(v: Vector3) -> Box<VectorExpr> {
+        Box::new(VectorExpr::Fixed {
+            x: v[0],
+            y: v[1],
+            z: v[2],
+        })
+    }
+
+    #[test]
+    fn vec_projection_of_a_onto_b() {
+        let almanac = Almanac::default();
+        let epoch = Epoch::from_tdb_seconds(0.0);
+
+        let a = Vector3::new(1.0, 2.0, 3.0);
+        let b = Vector3::new(0.0, 0.0, 10.0);
+
+        let proj = VectorExpr::VecProjection {
+            a: fixed(a),
+            b: fixed(b),
+        }
+        .evaluate(epoch, &almanac)
+        .unwrap();
+
+        // The projection of `a` onto `b` is parallel to `b` and `a - proj` is orthogonal to `b`.
+        let expected = (a.dot(&b) / b.norm_squared()) * b;
+        assert!(
+            (proj - expected).norm() < 1e-12,
+            "got {proj} instead of {expected}"
+        );
+        assert!((a - proj).dot(&b).abs() < 1e-12);
+    }
+
+    #[test]
+    fn project_keeps_the_in_frame_components() {
+        let almanac = Almanac::default();
+        let epoch = Epoch::from_tdb_seconds(0.0);
+
+        // This frame's Y axis is the inertial Z, so its Z axis is the inertial -Y: zeroing a
+        // component before the rotation does not zero the same component after it.
+        let frame = OrthogonalFrame::XY {
+            x: *fixed(Vector3::x()),
+            y: *fixed(Vector3::z()),
+        };
+
+        let v = Vector3::new(1.0, 2.0, 3.0);
+        let in_frame = frame.evaluate(epoch, &almanac).unwrap() * v;
+        assert!((in_frame - Vector3::new(1.0, 3.0, -2.0)).norm() < 1e-12);
+
+        let projected = VectorExpr::Project {
+            v: fixed(v),
+            frame: Box::new(frame),
+            plane: Some(Plane::XY),
+        }
+        .evaluate(epoch, &almanac)
+        .unwrap();
+
+        assert!(
+            (projected - Vector3::new(1.0, 3.0, 0.0)).norm() < 1e-12,
+            "got {projected}"
+        );
     }
 }

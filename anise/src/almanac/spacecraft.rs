@@ -33,10 +33,10 @@ impl Almanac {
 
         Err(AlmanacError::TLDataSet {
             action: "spacecraft data from ID",
-            source: DataSetError::DataSetLut {
+            source: Box::new(DataSetError::DataSetLut {
                 action: "seeking spacecraft data by ID",
                 source: LutError::UnknownId { id },
-            },
+            }),
         })
     }
 
@@ -53,12 +53,12 @@ impl Almanac {
 
         Err(AlmanacError::TLDataSet {
             action: "spacecraft data from name",
-            source: DataSetError::DataSetLut {
+            source: Box::new(DataSetError::DataSetLut {
                 action: "seeking spacecraft data by name",
                 source: LutError::UnknownName {
                     name: name.to_string(),
                 },
-            },
+            }),
         })
     }
 

@@ -36,7 +36,7 @@ pub struct ReportScalars<S: StateSpecTrait> {
 /// A basic report builder that can be serialized seperately from the execution.
 /// The scalars must be a tuple of (ScalarExpr, String) where the String is the alias (optional).
 ///
-/// :type scalars: list
+/// :type scalars: list[tuple[ScalarExpr, str | None]]
 /// :type state_spec: StateSpec
 /// :rtype: ReportScalars
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

@@ -115,12 +115,12 @@ impl MetaAlmanac {
         }
     }
 
-    /// :rtype: typing.List
+    /// :rtype: list[MetaFile]
     #[getter]
     fn get_files(&self) -> PyResult<Vec<MetaFile>> {
         Ok(self.files.clone())
     }
-    /// :type files: typing.List
+    /// :type files: list[MetaFile]
     #[setter]
     fn set_files(&mut self, files: Vec<MetaFile>) -> PyResult<()> {
         self.files = files;

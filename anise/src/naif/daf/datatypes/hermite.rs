@@ -14,7 +14,7 @@ use snafu::{ResultExt, ensure};
 
 use crate::errors::{DecodingError, IntegrityError, TooFewDoublesSnafu};
 use crate::math::interpolation::{
-    InterpDecodingSnafu, InterpolationError, MAX_SAMPLES, hermite_eval,
+    InterpDecodingSnafu, InterpolationError, MAX_SAMPLES, hermite_eval_state,
 };
 use crate::naif::daf::NAIFSummaryRecord;
 use crate::{
@@ -49,7 +49,6 @@ impl fmt::Display for HermiteSetType12<'_> {
 }
 
 impl<'a> NAIFDataSet<'a> for HermiteSetType12<'a> {
-    type StateKind = (Vector3, Vector3);
     type RecordKind = PositionVelocityRecord;
     const DATASET_NAME: &'static str = "Hermite Type 12";
 
@@ -155,7 +154,8 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType12<'a> {
         &self,
         epoch_et_s: f64,
         summary: &S,
-    ) -> Result<Self::StateKind, InterpolationError> {
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         if epoch_et_s < summary.start_epoch_et_s().next_down()
             || epoch_et_s > summary.end_epoch_et_s().next_up()
         {
@@ -166,7 +166,8 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType12<'a> {
             });
         }
 
-        let delta_t_s = epoch_et_s - self.first_state_epoch.to_et_seconds();
+        let first_et_s = self.first_state_epoch.to_et_seconds();
+        let delta_t_s = epoch_et_s - first_et_s;
         let step_size_s = self.step_size.to_seconds();
         // A zero step size comes straight from the footer, which from_f64_slice only checks
         // for finiteness, so the division below yields an infinite index that saturates the
@@ -197,52 +198,28 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType12<'a> {
             first_idx = max_first_idx;
         }
 
-        // Statically allocated arrays of the maximum number of samples
         let mut epochs = [0.0; MAX_SAMPLES];
-        let mut xs = [0.0; MAX_SAMPLES];
-        let mut ys = [0.0; MAX_SAMPLES];
-        let mut zs = [0.0; MAX_SAMPLES];
-        let mut vxs = [0.0; MAX_SAMPLES];
-        let mut vys = [0.0; MAX_SAMPLES];
-        let mut vzs = [0.0; MAX_SAMPLES];
         for (cno, idx) in (first_idx..first_idx + self.samples).enumerate() {
-            let record = self.nth_record(idx).context(InterpDecodingSnafu)?;
-            xs[cno] = record.x_km;
-            ys[cno] = record.y_km;
-            zs[cno] = record.z_km;
-            vxs[cno] = record.vx_km_s;
-            vys[cno] = record.vy_km_s;
-            vzs[cno] = record.vz_km_s;
-            epochs[cno] = (self.first_state_epoch + (idx as f64) * self.step_size).to_et_seconds();
+            epochs[cno] = first_et_s + (idx as f64) * step_size_s;
         }
 
-        // Build the interpolation polynomials making sure to limit the slices to exactly the number of items we actually used
-        let (x_km, vx_km_s) = hermite_eval(
-            &epochs[..self.samples],
-            &xs[..self.samples],
-            &vxs[..self.samples],
-            epoch_et_s,
-        )?;
+        let start = first_idx * 6;
+        let end = (first_idx + self.samples) * 6;
+        let states = self
+            .record_data
+            .get(start..end)
+            .ok_or(DecodingError::InaccessibleBytes {
+                start,
+                end,
+                size: self.record_data.len(),
+            })
+            .context(InterpDecodingSnafu)?;
 
-        let (y_km, vy_km_s) = hermite_eval(
-            &epochs[..self.samples],
-            &ys[..self.samples],
-            &vys[..self.samples],
-            epoch_et_s,
-        )?;
-
-        let (z_km, vz_km_s) = hermite_eval(
-            &epochs[..self.samples],
-            &zs[..self.samples],
-            &vzs[..self.samples],
-            epoch_et_s,
-        )?;
-
-        // And build the result
-        let pos_km = Vector3::new(x_km, y_km, z_km);
-        let vel_km_s = Vector3::new(vx_km_s, vy_km_s, vz_km_s);
-
-        Ok((pos_km, vel_km_s))
+        if compute_derivative {
+            hermite_eval_state::<true>(&epochs[..self.samples], states, epoch_et_s)
+        } else {
+            hermite_eval_state::<false>(&epochs[..self.samples], states, epoch_et_s)
+        }
     }
 
     fn check_integrity(&self) -> Result<(), IntegrityError> {
@@ -297,7 +274,6 @@ impl fmt::Display for HermiteSetType13<'_> {
 }
 
 impl<'a> NAIFDataSet<'a> for HermiteSetType13<'a> {
-    type StateKind = (Vector3, Vector3);
     type RecordKind = PositionVelocityRecord;
     const DATASET_NAME: &'static str = "Hermite Type 13";
 
@@ -422,7 +398,8 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType13<'a> {
         &self,
         epoch_et_s: f64,
         _: &S,
-    ) -> Result<Self::StateKind, InterpolationError> {
+        compute_derivative: bool,
+    ) -> Result<(Vector3, Vector3), InterpolationError> {
         // Start by doing a binary search on the epoch registry to limit the search space in the total number of epochs.
         if self.epoch_data.is_empty() {
             return Err(InterpolationError::MissingInterpolationData {
@@ -430,13 +407,7 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType13<'a> {
             });
         }
         // Check that we even have interpolation data for that time
-        let last_epoch =
-            *self
-                .epoch_data
-                .last()
-                .ok_or(InterpolationError::MissingInterpolationData {
-                    epoch: Epoch::from_et_seconds(epoch_et_s),
-                })?;
+        let last_epoch = self.epoch_data[self.epoch_data.len() - 1];
         // The out-of-domain error below builds epochs from these bounds, and hifitime panics on
         // a non-finite value. check_integrity is not run on the query path, so reject them here.
         if !self.epoch_data[0].is_finite() || !last_epoch.is_finite() {
@@ -535,53 +506,31 @@ impl<'a> NAIFDataSet<'a> for HermiteSetType13<'a> {
                     first_idx = last_idx - self.samples;
                 }
 
-                // Statically allocated arrays of the maximum number of samples
-                let mut epochs = [0.0; MAX_SAMPLES];
-                let mut xs = [0.0; MAX_SAMPLES];
-                let mut ys = [0.0; MAX_SAMPLES];
-                let mut zs = [0.0; MAX_SAMPLES];
-                let mut vxs = [0.0; MAX_SAMPLES];
-                let mut vys = [0.0; MAX_SAMPLES];
-                let mut vzs = [0.0; MAX_SAMPLES];
-                for (cno, idx) in (first_idx..last_idx).enumerate() {
-                    let record = self.nth_record(idx).context(InterpDecodingSnafu)?;
-                    xs[cno] = record.x_km;
-                    ys[cno] = record.y_km;
-                    zs[cno] = record.z_km;
-                    vxs[cno] = record.vx_km_s;
-                    vys[cno] = record.vy_km_s;
-                    vzs[cno] = record.vz_km_s;
-                    epochs[cno] = self.epoch_data[idx];
+                let start = first_idx * 6;
+                let end = last_idx * 6;
+                let states = self
+                    .state_data
+                    .get(start..end)
+                    .ok_or(DecodingError::InaccessibleBytes {
+                        start,
+                        end,
+                        size: self.state_data.len(),
+                    })
+                    .context(InterpDecodingSnafu)?;
+
+                if compute_derivative {
+                    hermite_eval_state::<true>(
+                        &self.epoch_data[first_idx..last_idx],
+                        states,
+                        epoch_et_s,
+                    )
+                } else {
+                    hermite_eval_state::<false>(
+                        &self.epoch_data[first_idx..last_idx],
+                        states,
+                        epoch_et_s,
+                    )
                 }
-
-                // Build the interpolation polynomials making sure to limit the slices to exactly the number of items we actually used
-                // The other ones are zeros, which would cause the interpolation function to fail.
-                let (x_km, vx_km_s) = hermite_eval(
-                    &epochs[..self.samples],
-                    &xs[..self.samples],
-                    &vxs[..self.samples],
-                    epoch_et_s,
-                )?;
-
-                let (y_km, vy_km_s) = hermite_eval(
-                    &epochs[..self.samples],
-                    &ys[..self.samples],
-                    &vys[..self.samples],
-                    epoch_et_s,
-                )?;
-
-                let (z_km, vz_km_s) = hermite_eval(
-                    &epochs[..self.samples],
-                    &zs[..self.samples],
-                    &vzs[..self.samples],
-                    epoch_et_s,
-                )?;
-
-                // And build the result
-                let pos_km = Vector3::new(x_km, y_km, z_km);
-                let vel_km_s = Vector3::new(vx_km_s, vy_km_s, vz_km_s);
-
-                Ok((pos_km, vel_km_s))
             }
         }
     }
@@ -820,7 +769,7 @@ mod hermite_ut {
         slice[16] = 2.0; // num_records
         let set = HermiteSetType13::from_f64_slice(&slice).unwrap();
         let summary = SPKSummaryRecord::default();
-        match set.evaluate(50.0, &summary) {
+        match set.evaluate(50.0, &summary, true) {
             Ok(_) => panic!("an out-of-range epoch directory must be rejected"),
             Err(e) => assert_eq!(
                 e,
@@ -911,7 +860,7 @@ mod hermite_ut {
         };
 
         assert!(
-            dataset.evaluate(50.0, &summary).is_err(),
+            dataset.evaluate(50.0, &summary, true).is_err(),
             "zero step size must error, not panic"
         );
     }
@@ -942,7 +891,7 @@ mod hermite_ut {
         };
 
         // Must not panic: the offset is clamped to the last window like any past-the-end query.
-        let (pos, vel) = dataset.evaluate(2e19, &summary).unwrap();
+        let (pos, vel) = dataset.evaluate(2e19, &summary, true).unwrap();
         assert!(pos.iter().all(|v| v.is_finite()));
         assert!(vel.iter().all(|v| v.is_finite()));
     }
@@ -989,26 +938,26 @@ mod hermite_ut {
 
         // Test exact match
         let epoch = 120.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert!((result.0.x - 120.0).abs() < 1e-12);
         assert!((result.0.y - 240.0).abs() < 1e-12);
         assert!((result.1.x - 1.0).abs() < 1e-12);
 
         // Test interpolation
         let epoch = 125.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert!((result.0.x - 125.0).abs() < 1e-12);
         assert!((result.0.y - 250.0).abs() < 1e-12);
         assert!((result.1.x - 1.0).abs() < 1e-12);
 
         // Test boundary case: near start
         let epoch = 105.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert!((result.0.x - 105.0).abs() < 1e-12);
 
         // Test boundary case: near end
         let epoch = 185.0;
-        let result = dataset.evaluate(epoch, &summary).unwrap();
+        let result = dataset.evaluate(epoch, &summary, true).unwrap();
         assert!((result.0.x - 185.0).abs() < 1e-12);
     }
 
@@ -1029,7 +978,7 @@ mod hermite_ut {
         };
         let summary = SPKSummaryRecord::default();
         assert!(
-            dataset.evaluate(0.0, &summary).is_err(),
+            dataset.evaluate(0.0, &summary, true).is_err(),
             "a non-finite epoch must error, not panic"
         );
     }
@@ -1051,7 +1000,7 @@ mod hermite_ut {
             epoch_registry: &[],
         };
         let summary = SPKSummaryRecord::default();
-        let (pos, vel) = dataset.evaluate(125.0, &summary).unwrap();
+        let (pos, vel) = dataset.evaluate(125.0, &summary, true).unwrap();
         assert!((pos.x - 1125.0).abs() < 1e-12);
         assert!((vel.x - 1.0).abs() < 1e-12);
     }
@@ -1076,7 +1025,7 @@ mod hermite_ut {
                 epoch_registry: &[],
             };
             assert!(
-                dataset.evaluate(query, &summary).is_err(),
+                dataset.evaluate(query, &summary, true).is_err(),
                 "a non-finite bounding epoch must error, not panic"
             );
         }

@@ -8,8 +8,9 @@
  * Documentation: https://nyxspace.com/
  */
 
-use bytes::{BufMut, BytesMut};
-use hifitime::{Epoch, TimeScale};
+use bytes::{BufMut, Bytes, BytesMut};
+use core::sync::atomic::{AtomicUsize, Ordering};
+use hifitime::TimeScale;
 use indexmap::IndexMap;
 use log::{info, warn};
 use snafu::ResultExt;
@@ -38,6 +39,7 @@ pub mod aer;
 pub mod bpc;
 pub mod eclipse;
 pub mod instrument;
+pub mod light_time;
 pub mod planetary;
 pub mod solar;
 pub mod spacecraft;
@@ -56,6 +58,13 @@ mod embed;
 
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
+
+static DEFAULT_ALIAS_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn next_default_alias(kind: &str) -> String {
+    let id = DEFAULT_ALIAS_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{kind}_{id}")
+}
 
 /// An Almanac contains all of the loaded SPICE and ANISE data. It is the context for all computations.
 ///
@@ -79,6 +88,8 @@ pub struct Almanac {
     pub location_data: IndexMap<String, LocationDataSet>,
     /// Dataset of instruments
     pub instrument_data: IndexMap<String, InstrumentDataSet>,
+    /// Cached root ephemeris ID (typically SSB = 0), refreshed when SPK kernels change.
+    pub(crate) ephemeris_root: Option<NaifId>,
 }
 
 impl fmt::Display for Almanac {
@@ -126,15 +137,11 @@ impl Almanac {
         spacecraft_data: SpacecraftDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading spacecraft data `{alias}`");
-        if self
-            .spacecraft_data
-            .insert(alias, spacecraft_data)
-            .is_some()
-        {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("spacecraft"));
+        if self.spacecraft_data.contains_key(&alias) {
+            warn!("unloading spacecraft data `{alias}`");
         }
+        self.spacecraft_data.insert(alias, spacecraft_data);
         self
     }
 
@@ -149,11 +156,11 @@ impl Almanac {
         ep_dataset: EulerParameterDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading Euler parameter data `{alias}`");
-        if self.euler_param_data.insert(alias, ep_dataset).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("euler_param"));
+        if self.euler_param_data.contains_key(&alias) {
+            warn!("unloading Euler parameter data `{alias}`");
         }
+        self.euler_param_data.insert(alias, ep_dataset);
         self
     }
 
@@ -168,11 +175,11 @@ impl Almanac {
         loc_dataset: LocationDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading location data `{alias}`");
-        if self.location_data.insert(alias, loc_dataset).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("location"));
+        if self.location_data.contains_key(&alias) {
+            warn!("unloading location data `{alias}`");
         }
+        self.location_data.insert(alias, loc_dataset);
         self
     }
 
@@ -187,20 +194,20 @@ impl Almanac {
         dataset: InstrumentDataSet,
         alias: Option<String>,
     ) -> Self {
-        let alias = alias.unwrap_or(Epoch::now().unwrap_or_default().to_string());
-        let msg = format!("unloading instrument data `{alias}`");
-        if self.instrument_data.insert(alias, dataset).is_some() {
-            warn!("{msg}");
+        let alias = alias.unwrap_or_else(|| next_default_alias("instrument"));
+        if self.instrument_data.contains_key(&alias) {
+            warn!("unloading instrument data `{alias}`");
         }
+        self.instrument_data.insert(alias, dataset);
         self
     }
 
     /// Loads the provides bytes as one of the data types supported in ANISE.
-    pub fn load_from_bytes(self, bytes: BytesMut) -> AlmanacResult<Self> {
+    pub fn load_from_bytes(self, bytes: Bytes) -> AlmanacResult<Self> {
         self._load_from_bytes(bytes, None)
     }
 
-    fn _load_from_bytes(self, bytes: BytesMut, path: Option<&str>) -> AlmanacResult<Self> {
+    fn _load_from_bytes(self, bytes: Bytes, path: Option<&str>) -> AlmanacResult<Self> {
         // Check if they forgot to run git lfs
         if let Some(lfs_header) = bytes.get(..8)
             && lfs_header == "version".as_bytes()
@@ -210,7 +217,7 @@ impl Almanac {
             });
         }
 
-        let path_str = path.map_or_else(|| None, |p| Some(p.to_string()));
+        let path_str = path.map(|p| p.to_string());
 
         // Load the header only
         if let Some(file_record_bytes) = bytes.get(..FileRecord::SIZE) {
@@ -325,7 +332,7 @@ impl Almanac {
                     source: InputOutputError::IOError { kind: e.kind() },
                 });
             }
-            Ok(bytes) => BytesMut::from(&bytes[..]),
+            Ok(bytes) => Bytes::from(bytes),
         };
 
         self._load_from_bytes(bytes, Some(path))
@@ -481,28 +488,48 @@ impl Almanac {
         new_spk_path: &str,
         new_alias: String,
     ) -> Result<(), AlmanacError> {
+        // Prevent overwriting the underlying data if it's going to fail later.
+        if alias != new_alias && self.spk_data.contains_key(&new_alias) {
+            return Err(AlmanacError::GenericError {
+                err: format!(
+                    "cannot rename `{alias}` to `{new_alias}`: target alias already exists"
+                ),
+            });
+        }
+
         let mut file = std::fs::File::open(new_spk_path)
             .map_err(|e| InputOutputError::IOError { kind: e.kind() })
             .context(LoadingSnafu {
                 path: new_spk_path.to_string(),
             })?;
 
-        let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let file_len = file.metadata().map(|m| m.len() as usize).unwrap_or(0);
 
-        let entry = self
-            .spk_data
-            .get_mut(alias)
-            .ok_or(AlmanacError::GenericError {
-                err: format!("no SPK alias `{alias}`"),
-            })?;
+        // Locate the index in the IndexMap without removing it yet
+        let (idx, _, entry) =
+            self.spk_data
+                .get_full_mut(alias)
+                .ok_or_else(|| AlmanacError::GenericError {
+                    err: format!("no SPK alias `{alias}`"),
+                })?;
 
-        let buffer = &mut entry.bytes;
+        // Take ownership of the Bytes temporarily
+        let old_bytes = std::mem::take(&mut entry.bytes);
 
-        buffer.clear(); // Sets len to 0, keeps capacity
-        buffer.reserve(file_len as usize); // Ensure we have enough space to avoid re-allocs
+        // Reclaim the underlying allocation if uniquely owned, or allocate fresh
+        let buffer: BytesMut = match old_bytes.try_into_mut() {
+            Ok(mut b_mut) => {
+                b_mut.clear();
+                b_mut.reserve(file_len);
+                b_mut
+            }
+            Err(_shared_or_static_bytes) => {
+                // Either another Almanac clone holds a reference, or this was `from_static`.
+                // Drop our handle and allocate a new buffer.
+                BytesMut::with_capacity(file_len)
+            }
+        };
 
-        // Zero-Copy Read: Stream file directly into the BytesMut
-        // .writer() adapts the BytesMut to implement std::io::Write
         let mut writer = buffer.writer();
         std::io::copy(&mut file, &mut writer)
             .map_err(|e| InputOutputError::IOError { kind: e.kind() })
@@ -510,13 +537,25 @@ impl Almanac {
                 path: new_spk_path.to_string(),
             })?;
 
-        // 5. Handle Renaming
-        if alias != new_alias {
-            // Use shift remove instead of swap remove to preserve loading order.
-            if let Some(entry) = self.spk_data.shift_remove(alias) {
-                self.spk_data.insert(new_alias, entry);
-            }
+        // Finally freeze into an Bytes and validate/parse
+        let new_bytes: Bytes = writer.into_inner().freeze();
+        // Call the parse to rebuild the index, compute the CRC, etc.
+        *entry = SPK::parse(new_bytes)
+            .context(SPKSnafu {
+                action: "swapping SPK files",
+            })
+            .context(EphemerisSnafu {
+                action: "swaping SPK files",
+            })?;
+
+        // Rename in-place without changing the IndexMap priority order (why we needed the idx above)
+        if alias != new_alias
+            && let Some((_, val)) = self.spk_data.shift_remove_index(idx)
+        {
+            self.spk_data.shift_insert(idx, new_alias, val);
         }
+
+        self.update_ephemeris_root();
 
         Ok(())
     }
@@ -539,22 +578,33 @@ impl Almanac {
                 path: new_bpc_path.to_string(),
             })?;
 
-        let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let file_len = file.metadata().map(|m| m.len() as usize).unwrap_or(0);
 
-        let entry = self
-            .bpc_data
-            .get_mut(alias)
-            .ok_or(AlmanacError::GenericError {
-                err: format!("no BPC alias `{alias}`"),
-            })?;
+        // Locate the index in the IndexMap without removing it yet
+        let (idx, _, entry) =
+            self.bpc_data
+                .get_full_mut(alias)
+                .ok_or_else(|| AlmanacError::GenericError {
+                    err: format!("no BPC alias `{alias}`"),
+                })?;
 
-        let buffer = &mut entry.bytes;
+        // Take ownership of the Bytes temporarily
+        let old_bytes = std::mem::take(&mut entry.bytes);
 
-        buffer.clear(); // Sets len to 0, keeps capacity
-        buffer.reserve(file_len as usize); // Ensure we have enough space to avoid re-allocs
+        // Reclaim the underlying allocation if uniquely owned, or allocate fresh
+        let buffer: BytesMut = match old_bytes.try_into_mut() {
+            Ok(mut b_mut) => {
+                b_mut.clear();
+                b_mut.reserve(file_len);
+                b_mut
+            }
+            Err(_shared_or_static_bytes) => {
+                // Either another Almanac clone holds a reference, or this was `from_static`.
+                // Drop our handle and allocate a new buffer.
+                BytesMut::with_capacity(file_len)
+            }
+        };
 
-        // Zero-Copy Read: Stream file directly into the BytesMut
-        // .writer() adapts the BytesMut to implement std::io::Write
         let mut writer = buffer.writer();
         std::io::copy(&mut file, &mut writer)
             .map_err(|e| InputOutputError::IOError { kind: e.kind() })
@@ -562,11 +612,29 @@ impl Almanac {
                 path: new_bpc_path.to_string(),
             })?;
 
-        // 5. Handle Renaming
+        // Finally freeze into an Bytes and validate/parse
+        let new_bytes: Bytes = writer.into_inner().freeze();
+        // Call the parse to rebuild the index, compute the CRC, etc.
+        *entry = BPC::parse(new_bytes)
+            .context(BPCSnafu {
+                action: "swapping BPC iles",
+            })
+            .context(OrientationSnafu {
+                action: "swaping BPC files",
+            })?;
+
+        // Rename in-place without changing the IndexMap priority order (why we needed the idx above)
         if alias != new_alias {
-            // Use shift remove instead of swap remove to preserve loading order.
-            if let Some(entry) = self.bpc_data.shift_remove(alias) {
-                self.bpc_data.insert(new_alias, entry);
+            // Check if `new_alias` already exists elsewhere to avoid panicking or silent overwrites
+            if self.bpc_data.contains_key(&new_alias) {
+                return Err(AlmanacError::GenericError {
+                    err: format!(
+                        "cannot rename `{alias}` to `{new_alias}`: target alias already exists"
+                    ),
+                });
+            }
+            if let Some((_, val)) = self.bpc_data.shift_remove_index(idx) {
+                self.bpc_data.shift_insert(idx, new_alias, val);
             }
         }
 
