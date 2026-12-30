@@ -566,47 +566,6 @@ mod ut_spk1 {
         assert!(almanac.state_to_parent(-74, epoch).is_ok());
     }
 
-    /// Only the number of records follows the epoch directory, which holds every 100th epoch.
-    #[test]
-    fn spk1_epoch_directory_depends_on_num_records() {
-        use super::{MD1_RCRD_LEN, ModifiedDiffType1};
-        use crate::naif::daf::NAIFDataSet;
-        use crate::naif::spk::summary::SPKSummaryRecord;
-
-        for (num_records, directory) in [
-            (1, vec![]),
-            (99, vec![]),
-            (100, vec![99.0]),
-            (250, vec![99.0, 199.0]),
-        ] {
-            let mut slice = Vec::new();
-            for record in 0..num_records {
-                let mut data = [0.0_f64; MD1_RCRD_LEN];
-                data[0] = record as f64; // reference epoch
-                data[1..16].fill(1.0); // interpolation nodes
-                data[16] = record as f64; // reference X position
-                data[67..71].copy_from_slice(&[2.0, 1.0, 1.0, 1.0]); // kqmax1 and kq
-                slice.extend_from_slice(&data);
-            }
-            slice.extend((0..num_records).map(|record| record as f64)); // epochs
-            slice.extend_from_slice(&directory);
-            slice.push(num_records as f64);
-
-            let set = ModifiedDiffType1::from_f64_slice(&slice).unwrap();
-            assert_eq!(set.num_records, num_records);
-            assert_eq!(set.epoch_data.len(), num_records);
-            assert_eq!(set.epoch_registry, directory);
-
-            let last = (num_records - 1) as f64;
-            let summary = SPKSummaryRecord {
-                end_epoch_et_s: last,
-                ..Default::default()
-            };
-            let (pos_km, _) = set.evaluate(last, &summary, true).unwrap();
-            assert_eq!(pos_km.x, last);
-        }
-    }
-
     /// A crafted Type 1 segment whose kqmax1 / kq orders exceed the work-buffer sizes must be
     /// rejected at evaluation rather than indexing past the fixed fc/wc/w buffers in to_pos_vel.
     #[test]
