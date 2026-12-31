@@ -10,7 +10,8 @@ fn benchmark_fetch(almanac: &Almanac, frame: Frame) {
 
 pub fn criterion_benchmark(c: &mut Criterion) {
     let pca = PathBuf::from_str("pck11.pca").unwrap();
-    let planetary_data = convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc").unwrap();
+    let planetary_data =
+        convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc", false).unwrap();
     planetary_data.save_as(&pca, true).unwrap();
 
     let almanac = Almanac::new("pck11.pca").unwrap();

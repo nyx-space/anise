@@ -40,6 +40,11 @@ pub enum Actions {
         gmfile: PathBuf,
         /// Output ANISE binary file
         outfile: PathBuf,
+        /// Use IERS Earth GM from Tech Note 36
+        #[arg(long)]
+        use_iers_earth_gm: bool,
+        #[arg(long)]
+        provenance: Option<String>,
     },
     /// Convert the provided Frame Kernel into an ANISE dataset
     ConvertFk {

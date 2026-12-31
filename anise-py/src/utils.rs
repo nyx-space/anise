@@ -55,16 +55,22 @@ fn convert_fk(
 /// :type gm_file_path: str
 /// :type anise_output_path: str
 /// :type overwrite: bool, optional
+/// :type use_iers_earth_gm: bool, optional
 /// :rtype: None
 #[pyfunction]
-#[pyo3(signature = (pck_file_path, gm_file_path, anise_output_path, overwrite=None))]
+#[pyo3(signature = (pck_file_path, gm_file_path, anise_output_path, overwrite=None, use_iers_earth_gm=None))]
 fn convert_tpc(
     pck_file_path: String,
     gm_file_path: String,
     anise_output_path: String,
     overwrite: Option<bool>,
+    use_iers_earth_gm: Option<bool>,
 ) -> Result<(), DataSetError> {
-    let dataset = convert_tpc_rs(pck_file_path, gm_file_path)?;
+    let dataset = convert_tpc_rs(
+        pck_file_path,
+        gm_file_path,
+        use_iers_earth_gm.unwrap_or(false),
+    )?;
 
     dataset.save_as(
         &PathBuf::from(anise_output_path),

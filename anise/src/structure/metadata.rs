@@ -26,7 +26,7 @@ pub struct Metadata {
     /// Date time of the creation of this file.
     pub creation_date: Epoch,
     /// Originator of the file, either an organization, a person, a tool, or a combination thereof
-    pub originator: String,
+    pub provenance: String,
 }
 
 impl Metadata {
@@ -66,7 +66,7 @@ impl Default for Metadata {
             anise_version: ANISE_VERSION,
             dataset_type: DataSetType::NotApplicable,
             creation_date: Epoch::now().expect("system clock should be available"),
-            originator: "ANISE by Nyx Space".to_string(),
+            provenance: "Nyx Space ANISE".to_string(),
         }
     }
 }
@@ -76,14 +76,14 @@ impl Encode for Metadata {
         self.anise_version.encoded_len()?
             + self.dataset_type.encoded_len()?
             + Utf8StringRef::new(&format!("{}", self.creation_date))?.encoded_len()?
-            + Utf8StringRef::new(&self.originator)?.encoded_len()?
+            + Utf8StringRef::new(&self.provenance)?.encoded_len()?
     }
 
     fn encode(&self, encoder: &mut impl Writer) -> der::Result<()> {
         self.anise_version.encode(encoder)?;
         self.dataset_type.encode(encoder)?;
         Utf8StringRef::new(&format!("{}", self.creation_date))?.encode(encoder)?;
-        Utf8StringRef::new(&self.originator)?.encode(encoder)
+        Utf8StringRef::new(&self.provenance)?.encode(encoder)
     }
 }
 
@@ -116,7 +116,7 @@ impl<'a> Decode<'a> for Metadata {
             anise_version,
             dataset_type,
             creation_date,
-            originator,
+            provenance: originator,
         })
     }
 }
@@ -126,11 +126,11 @@ impl fmt::Display for Metadata {
         write!(f, "ANISE version {}", self.anise_version)?;
         writeln!(
             f,
-            "Originator: {}",
-            if self.originator.is_empty() {
+            "Provenance: {}",
+            if self.provenance.is_empty() {
                 "(not set)"
             } else {
-                &self.originator
+                &self.provenance
             }
         )?;
         writeln!(f, "Creation date: {}", self.creation_date)
@@ -159,7 +159,7 @@ mod metadata_ut {
             format!("{repr}"),
             format!(
                 r#"ANISE version ANISE version 0.10.0
-Originator: ANISE by Nyx Space
+Provenance: Nyx Space ANISE
 Creation date: {}
 "#,
                 repr_dec.creation_date
@@ -196,7 +196,7 @@ Creation date: {}
             .unwrap()
             .encode_to_vec(&mut buf)
             .unwrap();
-        Utf8StringRef::new("ANISE by Nyx Space")
+        Utf8StringRef::new("Nyx Space ANISE")
             .unwrap()
             .encode_to_vec(&mut buf)
             .unwrap();
@@ -210,7 +210,7 @@ Creation date: {}
     #[test]
     fn meta_with_orig() {
         let repr = Metadata {
-            originator: "Nyx Space Origin".to_string(),
+            provenance: "Nyx Space Origin".to_string(),
             ..Default::default()
         };
 

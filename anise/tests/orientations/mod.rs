@@ -28,7 +28,8 @@ fn fetch_crc32() {
 
 #[test]
 fn test_find_root_from_pca() {
-    let planetary_data = convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc").unwrap();
+    let planetary_data =
+        convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", false).unwrap();
     // Serialize to disk
     planetary_data
         .save_as(&PathBuf::from_str("../data/pck11.pca").unwrap(), true)
@@ -40,7 +41,8 @@ fn test_find_root_from_pca() {
 
     assert_eq!(almanac.try_find_orientation_root(), Ok(ICRS));
 
-    let planetary_data = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+    let planetary_data =
+        convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc", false).unwrap();
     // Serialize to disk
     planetary_data
         .save_as(&PathBuf::from_str("../data/pck08.pca").unwrap(), true)
@@ -356,7 +358,8 @@ fn regression_test_issue_112_test_iau_jupiter() {
 /// refers to.
 #[test]
 fn regression_test_issue_868_iau_pluto_charon() {
-    let planetary_data = convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc").unwrap();
+    let planetary_data =
+        convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", false).unwrap();
     let almanac = Almanac::default().with_planetary_data(planetary_data);
 
     let epoch = Epoch::from_tdb_seconds(946_728_000.0);

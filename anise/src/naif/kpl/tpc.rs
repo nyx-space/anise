@@ -148,7 +148,7 @@ fn test_anise_conversion() {
     use bytes::Bytes;
     use std::path::PathBuf;
 
-    let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+    let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de440.tpc", false).unwrap();
 
     assert!(!dataset.is_empty(), "should not be empty");
     // Includes the empty entry for the Pluto system barycenter (9).
@@ -178,12 +178,12 @@ fn test_anise_conversion() {
     assert_eq!(reloaded, dataset);
 
     // If all of these work, update the "official" PCA files.
-    let pck08 = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+    let pck08 = convert_tpc("../data/pck00008.tpc", "../data/gm_de440.tpc", false).unwrap();
     println!("PCK08 checksum = {}", pck08.crc32());
     pck08
         .save_as(&PathBuf::from("../data/pck08.pca"), true)
         .unwrap();
-    let pck11 = convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc").unwrap();
+    let pck11 = convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", false).unwrap();
     println!("PCK11 checksum = {}", pck11.crc32());
     pck11
         .save_as(&PathBuf::from("../data/pck11.pca"), true)

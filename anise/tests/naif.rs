@@ -189,7 +189,7 @@ fn test_spk_mut_summary_name() {
         name_rcrd.set_nth_name(
             sno,
             summary_size,
-            &format!("Renamed #{sno} (ANISE by Nyx Space)"),
+            &format!("Renamed #{sno} (Nyx Space ANISE)"),
         );
     }
     my_spk.set_name_record(name_rcrd).unwrap();
@@ -203,7 +203,7 @@ fn test_spk_mut_summary_name() {
             .name_record(None)
             .unwrap()
             .nth_name(0, summary_size),
-        "Renamed #0 (ANISE by Nyx Space)"
+        "Renamed #0 (Nyx Space ANISE)"
     );
 }
 

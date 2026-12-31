@@ -189,8 +189,18 @@ fn main() -> Result<(), CliErrors> {
             pckfile,
             gmfile,
             outfile,
+            use_iers_earth_gm,
+            provenance,
         } => {
-            let dataset = convert_tpc(pckfile, gmfile).context(CliDataSetSnafu)?;
+            let mut dataset =
+                convert_tpc(pckfile, gmfile, use_iers_earth_gm).context(CliDataSetSnafu)?;
+
+            if let Some(provenance) = provenance {
+                dataset.metadata.provenance =
+                    format!("{} {provenance}", dataset.metadata.provenance);
+            }
+            println!("=== Metadata ===\n{}\n===", dataset.metadata);
+            println!("CR32 = {:x}", dataset.crc32());
 
             dataset.save_as(&outfile, false).context(CliDataSetSnafu)?;
 

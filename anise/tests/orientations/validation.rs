@@ -47,7 +47,7 @@ const RTN_VELOCITY_EPSILON_KM_S: f64 = 1e-10;
 fn validate_iau_rotation_to_parent() {
     let pck = "../data/pck00008.tpc";
     spice::furnsh(pck);
-    let planetary_data = convert_tpc(pck, "../data/gm_de431.tpc").unwrap();
+    let planetary_data = convert_tpc(pck, "../data/gm_de431.tpc", false).unwrap();
 
     let almanac = Almanac::default().with_planetary_data(planetary_data);
 
@@ -537,7 +537,7 @@ fn validate_bpc_to_iau_rotations() {
     let bpc = "../data/earth_latest_high_prec.bpc";
     spice::furnsh(bpc);
     spice::furnsh(pck);
-    let planetary_data = convert_tpc(pck, "../data/gm_de431.tpc").unwrap();
+    let planetary_data = convert_tpc(pck, "../data/gm_de431.tpc", false).unwrap();
 
     let almanac = Almanac::default()
         .with_planetary_data(planetary_data)
