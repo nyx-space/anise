@@ -209,6 +209,9 @@ fn main() -> Result<(), CliErrors> {
         Actions::ConvertFk { fkfile, outfile } => {
             let dataset = convert_fk(fkfile, false).context(CliDataSetSnafu)?;
 
+            println!("=== Metadata ===\n{}\n===", dataset.metadata);
+            println!("CR32 = {:x}", dataset.crc32());
+
             dataset.save_as(&outfile, false).context(CliDataSetSnafu)?;
 
             Ok(())

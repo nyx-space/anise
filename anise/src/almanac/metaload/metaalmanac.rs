@@ -154,7 +154,7 @@ impl MetaAlmanac {
 impl Default for MetaAlmanac {
     fn default() -> Self {
         let nyx_cloud_stor =
-            Url::parse("https://public-data.nyxspace.com/anise/").expect("static URL is valid");
+            Url::parse("https://public-data.nyxspace.com/kernels/").expect("static URL is valid");
         let jpl_cloud_stor = Url::parse("https://naif.jpl.nasa.gov/pub/naif/generic_kernels/")
             .expect("static URL is valid");
 
@@ -169,10 +169,10 @@ impl Default for MetaAlmanac {
                 },
                 MetaFile {
                     uri: nyx_cloud_stor
-                        .join("v0.10/pck11.pca")
+                        .join("anise/1.0.0/pck11_earth_iers_tt.pca")
                         .expect("static URL join is valid")
                         .to_string(),
-                    crc32: Some(0x1edb3eac),
+                    crc32: Some(0x7c77280a),
                 },
                 MetaFile {
                     uri: nyx_cloud_stor
