@@ -70,13 +70,13 @@ impl MetaAlmanac {
         Ok(ctx)
     }
 
-    /// Returns an Almanac loaded from the latest NAIF data via the `default` MetaAlmanac.
-    /// The MetaAlmanac will download the DE440s.bsp file, the PCK0008.PCA, the full Moon Principal Axis BPC (moon_pa_de440_200625) and the latest high precision Earth kernel from JPL.
+    /// Returns an Almanac loaded from the latest NAIF and Nyx Space data via the `default` MetaAlmanac.
+    /// The MetaAlmanac will download the `de440s.bsp` file, the recommended PCK11 Earth IERS TT planetary constants (`pck11_earth_iers_tt.pca`), the Moon Frame Kernel (`moon_fk_de440_250416.epa`, built from `moon_de440_250416.tf`), the full Moon Principal Axis BPC (`moon_pa_de440_200625.bpc`), and the latest high precision Earth kernel from JPL.
     ///
     /// # File list
     /// - <https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp>
-    /// - <https://public-data.nyxspace.com/anise/v0.10/pck11.pca>
-    /// - <https://public-data.nyxspace.com/anise/v0.10/moon_fk_de440.epa>
+    /// - <https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca>
+    /// - <https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.epa>
     /// - <https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/moon_pa_de440_200625.bpc>
     /// - <https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/earth_latest_high_prec.bpc>
     ///
@@ -138,12 +138,12 @@ impl MetaAlmanac {
     }
 }
 
-/// By default, the MetaAlmanac will download the DE440s.bsp file, the PCK0008.PCA, the full Moon Principal Axis BPC (moon_pa_de440_200625) and the latest high precision Earth kernel from JPL.
+/// By default, the MetaAlmanac will download the `de440s.bsp` file, the recommended PCK11 Earth IERS TT planetary constants (`pck11_earth_iers_tt.pca`), the Moon Frame Kernel (`moon_fk_de440_250416.epa`, built from `moon_de440_250416.tf`), the full Moon Principal Axis BPC (`moon_pa_de440_200625.bpc`), and the latest high precision Earth kernel from JPL.
 ///
 /// # File list
 /// - <https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp>
-/// - <https://public-data.nyxspace.com/anise/v0.10/pck11.pca>
-/// - <https://public-data.nyxspace.com/anise/v0.10/moon_fk_de440.epa>
+/// - <https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca>
+/// - <https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.epa>
 /// - <https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/moon_pa_de440_200625.bpc>
 /// - <https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/earth_latest_high_prec.bpc>
 ///
@@ -172,14 +172,14 @@ impl Default for MetaAlmanac {
                         .join("anise/1.0.0/pck11_earth_iers_tt.pca")
                         .expect("static URL join is valid")
                         .to_string(),
-                    crc32: Some(0x7c77280a),
+                    crc32: Some(0x706c81b1),
                 },
                 MetaFile {
                     uri: nyx_cloud_stor
-                        .join("v0.10/moon_fk_de440.epa")
+                        .join("anise/1.0.0/moon_fk_de440_250416.epa")
                         .expect("static URL join is valid")
                         .to_string(),
-                    crc32: Some(0xc6c252fa),
+                    crc32: Some(0x7ca1c151),
                 },
                 MetaFile {
                     uri: jpl_cloud_stor

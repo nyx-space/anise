@@ -5,7 +5,7 @@ let MetaFile
 
 let NyxAsset
     : Text -> Text
-    = \(file : Text) -> "http://public-data.nyxspace.com/anise/v0.7/${file}"
+    = \(file : Text) -> "https://public-data.nyxspace.com/kernels/${file}"
 
 let JplAsset
     : Text -> Text
@@ -43,8 +43,9 @@ let buildJplAsset
         in  thisAsset
 
 in  { files =
-      [ buildNyxAsset "de440s.bsp"
-      , buildNyxAsset "pck08.pca"
+      [ buildNyxAsset "spk/de440s.bsp"
+      , buildNyxAsset "anise/1.0.0/pck11_earth_iers_tt.pca"
+      , buildNyxAsset "anise/1.0.0/moon_fk_de440_250416.epa"
       , buildJplAsset "pck/earth_latest_high_prec.bpc"
       ]
     }

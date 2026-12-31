@@ -152,7 +152,7 @@ fn test_anise_conversion() {
 
     assert!(!dataset.is_empty(), "should not be empty");
     // Includes the empty entry for the Pluto system barycenter (9).
-    assert_eq!(dataset.lut.by_id.len(), 50);
+    assert_eq!(dataset.lut.by_id.len(), 61);
 
     let path = "../target/gm_pck_08.anise";
 

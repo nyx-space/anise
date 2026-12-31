@@ -598,7 +598,7 @@ mod dataset_ut {
 
         let mut buf = vec![];
         repr.encode_to_vec(&mut buf).unwrap();
-        assert_eq!(buf.len(), 81);
+        assert_eq!(buf.len(), 78);
 
         let repr_dec = DataSet::from_der(&buf).unwrap();
 

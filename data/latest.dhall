@@ -4,13 +4,13 @@
     , uri =
         "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp"
     }
-  , { crc32 = Some 0x7c77280a
+  , { crc32 = Some 0x706c81b1
     , uri =
         "https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca"
     }
-  , { crc32 = Some 0x3538cf28
+  , { crc32 = Some 0x7ca1c151
     , uri =
-        "https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.pca"
+        "https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.epa"
     }
   , { crc32 = Some 0xcde5ca7d
     , uri =

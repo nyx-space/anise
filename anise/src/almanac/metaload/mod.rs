@@ -134,10 +134,24 @@ mod meta_test {
     #[test]
     fn test_meta_almanac() {
         let _ = pretty_env_logger::try_init();
-        let mut meta = MetaAlmanac::default();
+        let default = MetaAlmanac::default();
+        let mut meta = default.clone();
         println!("{meta:?}");
 
         let almanac = meta.process(true).unwrap();
+        // Verify every pinned CRC32 matches the actual downloaded/cached file CRC32 so
+        // MetaFile::process does not discard and re-download cached kernels on every run.
+        for (orig, processed) in default.files.iter().zip(meta.files.iter()) {
+            if let Some(expected_crc32) = orig.crc32 {
+                assert_eq!(
+                    processed.crc32,
+                    Some(expected_crc32),
+                    "pinned CRC32 mismatch for {} (got {:x?}, expected 0x{expected_crc32:08x})",
+                    orig.uri,
+                    processed.crc32
+                );
+            }
+        }
         // Shows everything in this Almanac
         almanac.describe(None, None, None, None, None, None, None, None);
         let rtn_meta = almanac.to_metaalmanac();
@@ -202,11 +216,11 @@ mod meta_test {
   [ { crc32 = Some 0x7286750a
     , uri = "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp"
     }
-  , { crc32 = Some 0x1edb3eac
-    , uri = "https://public-data.nyxspace.com/anise/v0.10/pck11.pca"
+  , { crc32 = Some 0x706c81b1
+    , uri = "https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca"
     }
-  , { crc32 = Some 0xc6c252fa
-    , uri = "https://public-data.nyxspace.com/anise/v0.10/moon_fk_de440.epa"
+  , { crc32 = Some 0x7ca1c151
+    , uri = "https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.epa"
     }
   , { crc32 = Some 0xcde5ca7d
     , uri = "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/moon_pa_de440_200625.bpc"
@@ -221,6 +235,30 @@ mod meta_test {
         .unwrap();
 
         assert_eq!(from_str, default);
+    }
+
+    #[test]
+    fn test_default_crc32_matches_local_files() {
+        let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        for file in MetaAlmanac::default().files {
+            if let Some(expected_crc32) = file.crc32 {
+                let filename = file
+                    .uri
+                    .rsplit('/')
+                    .next()
+                    .expect("default URI must contain a filename");
+                let local_path = data_dir.join(filename);
+                let bytes = std::fs::read(&local_path)
+                    .unwrap_or_else(|e| panic!("failed to read {}: {e}", local_path.display()));
+                let computed = crc32fast::hash(&bytes);
+                assert_eq!(
+                    computed,
+                    expected_crc32,
+                    "filesystem CRC32 of {} is 0x{computed:08x}, but MetaAlmanac::default() pins 0x{expected_crc32:08x}",
+                    local_path.display()
+                );
+            }
+        }
     }
 
     #[test]

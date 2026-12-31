@@ -111,6 +111,7 @@ fn main() -> Result<(), CliErrors> {
             })?);
             // Try to load this as a dataset by first trying to load the metadata
             if let Ok(metadata) = Metadata::decode_header(&bytes) {
+                let computed_crc32 = crc32fast::hash(&bytes);
                 // Now, we can load this depending on the kind of data that it is
                 match metadata.dataset_type {
                     DataSetType::NotApplicable => Err(CliErrors::ArgumentError {
@@ -120,6 +121,15 @@ fn main() -> Result<(), CliErrors> {
                         // Decode as spacecraft data
                         let dataset =
                             SpacecraftDataSet::try_from_bytes(bytes).context(CliDataSetSnafu)?;
+                        ensure!(
+                            computed_crc32 == crc32_checksum,
+                            ArgumentSnafu {
+                                arg: format!(
+                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
+                                )
+                            }
+                        );
+                        info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
                     }
@@ -127,6 +137,15 @@ fn main() -> Result<(), CliErrors> {
                         // Decode as planetary data
                         let dataset =
                             PlanetaryDataSet::try_from_bytes(bytes).context(CliDataSetSnafu)?;
+                        ensure!(
+                            computed_crc32 == crc32_checksum,
+                            ArgumentSnafu {
+                                arg: format!(
+                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
+                                )
+                            }
+                        );
+                        info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
                     }
@@ -134,12 +153,30 @@ fn main() -> Result<(), CliErrors> {
                         // Decode as euler parameter data
                         let dataset = EulerParameterDataSet::try_from_bytes(bytes)
                             .context(CliDataSetSnafu)?;
+                        ensure!(
+                            computed_crc32 == crc32_checksum,
+                            ArgumentSnafu {
+                                arg: format!(
+                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
+                                )
+                            }
+                        );
+                        info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
                     }
                     DataSetType::LocationData => {
                         let dataset =
                             LocationDataSet::try_from_bytes(bytes).context(CliDataSetSnafu)?;
+                        ensure!(
+                            computed_crc32 == crc32_checksum,
+                            ArgumentSnafu {
+                                arg: format!(
+                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
+                                )
+                            }
+                        );
+                        info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
                     }
@@ -199,20 +236,27 @@ fn main() -> Result<(), CliErrors> {
                 dataset.metadata.provenance =
                     format!("{} {provenance}", dataset.metadata.provenance);
             }
-            println!("=== Metadata ===\n{}\n===", dataset.metadata);
-            println!("CR32 = {:x}", dataset.crc32());
 
             dataset.save_as(&outfile, false).context(CliDataSetSnafu)?;
+
+            let file_bytes = std::fs::read(&outfile).context(FileNotFoundSnafu)?;
+            let file_crc32 = crc32fast::hash(&file_bytes);
+
+            println!("=== Metadata ===\n{}\n===", dataset.metadata);
+            println!("CRC32 = 0x{file_crc32:08x} ({file_crc32})");
 
             Ok(())
         }
         Actions::ConvertFk { fkfile, outfile } => {
             let dataset = convert_fk(fkfile, false).context(CliDataSetSnafu)?;
 
-            println!("=== Metadata ===\n{}\n===", dataset.metadata);
-            println!("CR32 = {:x}", dataset.crc32());
-
             dataset.save_as(&outfile, false).context(CliDataSetSnafu)?;
+
+            let file_bytes = std::fs::read(&outfile).context(FileNotFoundSnafu)?;
+            let file_crc32 = crc32fast::hash(&file_bytes);
+
+            println!("=== Metadata ===\n{}\n===", dataset.metadata);
+            println!("CRC32 = 0x{file_crc32:08x} ({file_crc32})");
 
             Ok(())
         }

@@ -417,7 +417,7 @@ fn regression_test_issue_357_test_moon_me_j2k() {
 
     let almanac = Almanac::new("../data/pck11.pca")
         .unwrap()
-        .load("../data/moon_fk_de440.epa")
+        .load("../data/moon_fk_de440_250416.epa")
         .unwrap()
         .load("../data/moon_pa_de440_200625.bpc")
         .unwrap()
@@ -626,7 +626,7 @@ fn regression_test_issue_431_test() {
 
     let almanac = Almanac::new("../data/pck11.pca")
         .unwrap()
-        .load("../data/moon_fk_de440.epa")
+        .load("../data/moon_fk_de440_250416.epa")
         .unwrap()
         .load("../data/moon_pa_de440_200625.bpc")
         .unwrap()

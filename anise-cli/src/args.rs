@@ -34,9 +34,9 @@ pub enum Actions {
     },
     /// Convert the provided KPL files into ANISE datasets
     ConvertTpc {
-        /// Path to the KPL PCK/TPC file (e.g. pck00008.tpc)
+        /// Path to the KPL PCK/TPC file (e.g. pck00011.tpc)
         pckfile: PathBuf,
-        /// Path to the KPL gravity data TPC file (e.g. gm_de431.tpc)
+        /// Path to the KPL gravity data TPC file (e.g. gm_de440.tpc)
         gmfile: PathBuf,
         /// Output ANISE binary file
         outfile: PathBuf,
@@ -48,7 +48,7 @@ pub enum Actions {
     },
     /// Convert the provided Frame Kernel into an ANISE dataset
     ConvertFk {
-        /// Path to the FK (e.g. moon_080317.fk)
+        /// Path to the FK (e.g. moon_de440_250416.tf)
         fkfile: PathBuf,
         /// Output ANISE binary file
         outfile: PathBuf,
