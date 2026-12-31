@@ -332,30 +332,41 @@ impl CartesianState {
                 frame: self.frame.into(),
             })?
             .polar_radius_km;
+
+        let p = (self.radius_km.x.powi(2) + self.radius_km.y.powi(2)).sqrt();
+        let long_deg = between_0_360(self.radius_km.y.atan2(self.radius_km.x).to_degrees());
+
+        // State lies exactlt on the polar axis, return early (avoids cancellation and 0/0 if z == 0)
+        if p < 1e-12 {
+            let lat_deg = if self.radius_km.z >= 0.0 { 90.0 } else { -90.0 };
+            let alt_km = self.radius_km.z.abs() - b_km;
+            return Ok((lat_deg, long_deg, alt_km));
+        }
+
         let e2 = (a_km.powi(2) - b_km.powi(2)) / a_km.powi(2);
         let e_prime2 = (a_km.powi(2) - b_km.powi(2)) / b_km.powi(2);
-        let p = (self.radius_km.x.powi(2) + self.radius_km.y.powi(2)).sqrt();
         let big_f = 54.0 * b_km.powi(2) * self.radius_km.z.powi(2);
         let big_g =
             p.powi(2) + (1.0 - e2) * self.radius_km.z.powi(2) - e2 * (a_km.powi(2) - b_km.powi(2));
         let c = (e2.powi(2) * big_f * p.powi(2)) / big_g.powi(3);
-        let s = (1.0 + c + (c.powi(2) + 2.0 * c).sqrt()).powf(1.0 / 3.0);
+        let s = (1.0 + c + (c.powi(2) + 2.0 * c).sqrt()).cbrt();
         let k = s + 1.0 + 1.0 / s;
         let big_p = big_f / (3.0 * k.powi(2) * big_g.powi(2));
         let big_q = (1.0 + 2.0 * e2.powi(2) * big_p).sqrt();
+
+        // Use a max(0.0) to avoid ever so slightly negative r0 values, whose sqrt leads to NaN
         let r0 = (-big_p * e2 * p) / (1.0 + big_q)
             + (0.5 * a_km.powi(2) * (1.0 + 1.0 / big_q)
                 - (big_p * (1.0 - e2) * self.radius_km.z.powi(2)) / (big_q * (1.0 + big_q))
                 - 0.5 * big_p * p.powi(2))
+            .max(0.0)
             .sqrt();
         let big_u = ((p - e2 * r0).powi(2) + self.radius_km.z.powi(2)).sqrt();
         let big_v = ((p - e2 * r0).powi(2) + (1.0 - e2) * self.radius_km.z.powi(2)).sqrt();
         let z0 = b_km.powi(2) * self.radius_km.z / (a_km * big_v);
 
         let alt_km = big_u * (1.0 - b_km.powi(2) / (a_km * big_v));
-        let lat_deg =
-            between_pm_180((((self.radius_km.z + e_prime2 * z0) / p).atan()).to_degrees());
-        let long_deg = between_0_360(self.radius_km.y.atan2(self.radius_km.x).to_degrees());
+        let lat_deg = (self.radius_km.z + e_prime2 * z0).atan2(p).to_degrees();
 
         Ok((lat_deg, long_deg, alt_km))
     }

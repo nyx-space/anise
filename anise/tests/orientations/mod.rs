@@ -1,6 +1,6 @@
 use anise::constants::celestial_objects::EARTH;
 use anise::constants::frames::{
-    EARTH_ICRS, EARTH_ITRF93, EME2000, GCRF, IAU_JUPITER_FRAME, IAU_MOON_FRAME,
+    EARTH_ICRS, EARTH_ITRF93, EME2000, GCRF, IAU_EARTH_FRAME, IAU_JUPITER_FRAME, IAU_MOON_FRAME,
     JUPITER_BARYCENTER_ICRS, MOON_ICRS, MOON_ME_DE440_ME421_FRAME, MOON_PA_DE440_FRAME,
 };
 use anise::constants::orientations::{
@@ -10,6 +10,7 @@ use anise::constants::usual_planetary_constants::MEAN_EARTH_ANGULAR_VELOCITY_DEG
 use anise::math::rotation::{DCM, EulerParameter};
 use anise::math::{Matrix3, Vector3};
 use anise::naif::kpl::parser::convert_tpc;
+use anise::prelude::Orbit;
 use std::path::PathBuf;
 
 use anise::f64_eq_tol;
@@ -593,6 +594,27 @@ fn regression_test_issue_357_test_moon_me_j2k() {
         .unwrap();
     let (lat, long, alt) = orbit_moon_me.latlongalt().unwrap();
     dbg!(lat, long, alt);
+
+    // Regression for #987, testing on IAU_EARTH because IAU MOON is spherical
+    // so it doesn't trigger the 0.18 deg error on latitude at initiatlization at 45 deg latitude of previous code
+    for sign in [-1.0, 1.0, 0.5] {
+        let state_at_pole = Orbit::try_latlongalt(
+            90.0 * sign,
+            0.0,
+            0.0,
+            epoch,
+            almanac.frame_info(IAU_EARTH_FRAME).unwrap(),
+        )
+        .unwrap();
+        println!("{state_at_pole}");
+        let (pole_lat_deg, pole_long_deg, pole_alt_km) = state_at_pole.latlongalt().unwrap();
+
+        dbg!(pole_lat_deg, pole_long_deg, pole_alt_km);
+
+        f64_eq_tol!(pole_lat_deg, 90.0 * sign, 1e-12, "at pole lat failed");
+        f64_eq_tol!(pole_long_deg, 0.0, 1e-12, "at pole lat failed");
+        f64_eq_tol!(pole_alt_km, 0.0, 1e-12, "at pole lat failed");
+    }
 }
 
 #[test]
