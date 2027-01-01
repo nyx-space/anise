@@ -31,7 +31,7 @@ Space missions demand precision, but modern engineering demands efficiency and s
 | **API Style** | Procedural (Integer IDs) | **Object-Oriented / Pythonic** |
 | **Serialization** | None | **S-Expressions (Cloud Native)** |
 
-ANISE supports many SPICE kernels. Binary kernels are supported as-is, while text kernels must be transformed into their ANISE equivalent (usually `.pca` or `.lka` files).
+ANISE supports many SPICE kernels. Binary kernels are supported as-is, while text kernels must be transformed into their ANISE equivalent (usually `.pca`, `.epa`, or `.lka` files).
 
 | Kernel Type | Supported | Note |
 | :--- | :---: | :--- |
@@ -128,21 +128,23 @@ Command-line utilities for quick file inspection, downloading test data, and con
 We rigorously validate ANISE against SPICE. Our validation workflow runs:
 
   * Over **100,000 queries** on the `DE440.bsp` file.
-  * **7,305 queries** for each frame in the `PCK08` file (covering 20 years of data).
+  * **7,305 queries** for each planetary constants (`PCK`) frame (covering 20 years of data).
   * Thousands of rotations from Earth's high-precision BPC file.
 
 **A Note on Precision**: The PCK data from the IAU is based on polynomial approximations expressed in centuries past J2000. While legacy toolkits use floating-point arithmetic for time, ANISE uses `hifitime` (integer arithmetic) for all time computations. You might see discrepancies of up to 1 millidegree in rotation angles, but this represents ANISE's higher temporal precision avoiding floating-point rounding errors.
 
 ## Resources and Assets
 
-Nyx Space provides several important SPICE files for your convenience:
+Nyx Space provides pre-packaged SPICE and ANISE 1.0.0 kernels on a public bucket:
 
-  * **[de440s.bsp](http://public-data.nyxspace.com/anise/de440s.bsp)**: JPL's latest ephemeris dataset (1900-2050).
-  * **[de440.bsp](http://public-data.nyxspace.com/anise/de440.bsp)**: JPL's long-term ephemeris dataset.
-  * **[pck08.pca](http://public-data.nyxspace.com/anise/v0.7/pck08.pca)**: Planetary constants kernel (ANISE format), built from JPL's gravitational data.
-  * **[moon_fk_de440.epa](http://public-data.nyxspace.com/anise/v0.7/moon_fk_de440.epa)**: A Moon frame kernel built from JPL data.
+  * **[de440s.bsp](https://public-data.nyxspace.com/kernels/spk/de440s.bsp)**: JPL's latest short-term ephemeris dataset (1900-2050).
+  * **[de440.bsp](https://public-data.nyxspace.com/kernels/spk/de440.bsp)**: JPL's long-term ephemeris dataset.
+  * **[pck11_earth_iers_tt.pca](https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca)** *(Recommended)*: Planetary constants kernel (ANISE `.pca` format), built from JPL's [`pck00011.tpc`](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc) and [`gm_de440.tpc`](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc) using the IERS Technical Note 36 TT-compatible Earth GM (`398600.4415 km³/s²`, matching EGM2008). ANISE recommends this version for Earth-centered astrodynamics and general use (loaded by default by `MetaAlmanac::latest()`).
+  * **[pck11.pca](https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11.pca)**: Planetary constants kernel (ANISE `.pca` format), built directly from JPL's [`pck00011.tpc`](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc) and [`gm_de440.tpc`](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc) (JPL DE440 TDB-compatible Earth GM).
+  * **[moon_fk_de440_250416.epa](https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.epa)**: Moon frame kernel (ANISE `.epa` format), built from JPL's [`moon_de440_250416.tf`](./data/moon_de440_250416.tf).
+  * **[earth_itrf2020_latest.bpc](https://public-data.nyxspace.com/kernels/pck/earth_itrf2020_latest.bpc)**: Daily high-precision ITRF2020 Earth orientation kernel (IAU 2006/2000A CIO theory).
 
-> **Note on Lunar Frames**: For accurate lunar work, we recommend using the `moon_fk_de440.epa` file with `moon_pa_de440_200625.bpc` (Principal Axes) and an ephemeris file (e.g., `de440.bsp`), rather than the low-fidelity IAU Moon frame. See [`moon_de440_220930.txt`](./data/moon_de440_220930.txt) for details.
+> **Note on Lunar Frames**: For accurate lunar work, we recommend using the `moon_fk_de440_250416.epa` file (built from [`moon_de440_250416.tf`](./data/moon_de440_250416.tf)) with `moon_pa_de440_200625.bpc` (Principal Axes) and an ephemeris file (e.g., `de440s.bsp` or `de440.bsp`), rather than the low-fidelity IAU Moon frame. See [`moon_de440_250416.tf`](./data/moon_de440_250416.tf) for details.
 
 ## Contributing
 

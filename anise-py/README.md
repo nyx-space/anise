@@ -28,7 +28,7 @@ A quick comparison with the traditional CSPICE toolkit:
 | **API Style** | Procedural (Integer IDs) | **Object-Oriented / Pythonic** |
 | **Serialization** | None | **S-Expressions (Cloud Native)** |
 
-ANISE supports many SPICE kernels. Binary kernels are supported as-is, while text kernels must be transformed into their ANISE equivalent (usually `.pca` or `.lka` files).
+ANISE supports many SPICE kernels. Binary kernels are supported as-is, while text kernels must be transformed into their ANISE equivalent (usually `.pca`, `.epa`, or `.lka` files).
 
 | Kernel Type | Supported | Note |
 | :--- | :---: | :--- |
@@ -103,6 +103,7 @@ The tutorials are designed for flight dynamics and astrodynamics engineers using
 - [07 - Analysis Engine, Events, and Multi-Constraint Windows](./tutorials/Tutorial%2007%20-%20Analysis%20Engine,%20Events,%20and%20Multi-Constraint%20Windows.ipynb) — `ReportScalars`, custom `VectorExpr`/`OrthogonalFrame`, S-Expression serialization, sub-second `report_events`/`report_event_arcs`, and `find_arc_intersections`.
 - [08 - CCSDS OEM, OPM, STK Ephemerides, and Covariance Interpolation](./tutorials/Tutorial%2008%20-%20CCSDS%20OEM,%20OPM,%20STK%20Ephemerides,%20and%20Covariance%20Interpolation.ipynb) — CCSDS OEM/OPM & Ansys STK `.e` ingestion, Log-Euclidean covariance interpolation, `sigma_for` orbital element uncertainties, and SPICE BSP export.
 - [09 - Attitude, Frame-Safe Rotations, and Instrument FOV Geometry](./tutorials/Tutorial%2009%20-%20Attitude,%20Frame-Safe%20Rotations,%20and%20Instrument%20FOV%20Geometry.ipynb) — Frame-checked `DCM`/`Quaternion`, TRIAD `from_align_and_clock`, `Instrument` mounting/lever arms, continuous `fov_margin_deg`, and planetary surface `footprint` swaths.
+- [10 - High-Precision Earth Orientation (ITRF93 vs ITRF2020)](./tutorials/Tutorial%2010%20-%20High-Precision%20Earth%20Orientation%20(ITRF93%20vs%20ITRF2020).ipynb) — Comparing NAIF's legacy `ITRF93` (`3000`) and Nyx Space's daily IERS `ITRF2020` (`30020`, IAU 2006/2000A CIO) Earth orientation kernels.
 
 
 *Note: The tutorials can be viewed with rendered plots directly on [the GitHub repo](https://github.com/nyx-space/anise/tree/master/anise-py/tutorials).*
@@ -128,9 +129,12 @@ from pathlib import Path
 
 # Load your kernels (BSP, PCK, etc.)
 # Note: Almanac functions are immutable; they return a NEW Almanac instance.
+# ANISE recommends `pck11_earth_iers_tt.pca` (PCK11 with IERS Tech Note 36 TT-compatible Earth GM),
+# and `moon_fk_de440_250416.epa` (from `moon_de440_250416.tf`) for lunar work.
+# Both are fetched automatically by `MetaAlmanac.latest()` from https://public-data.nyxspace.com/kernels/anise/1.0.0/.
 data_path = Path("../data")
 almanac = Almanac(str(data_path.joinpath("de440s.bsp")))
-almanac = almanac.load(str(data_path.joinpath("pck11.pca")))
+almanac = almanac.load(str(data_path.joinpath("pck11_earth_iers_tt.pca")))
 
 # Access Frame properties directly
 gcrf = almanac.frame_info(Frames.GCRF)
@@ -192,7 +196,7 @@ report_spec = analysis.ReportScalars([
 # Load data and execute
 almanac = (
     Almanac("../data/de440s.bsp")
-    .load("../data/pck11.pca")
+    .load("../data/pck11_earth_iers_tt.pca")
     .load("../data/lro.bsp")
 )
 start = Epoch("2024-01-01 12:00:00 UTC")

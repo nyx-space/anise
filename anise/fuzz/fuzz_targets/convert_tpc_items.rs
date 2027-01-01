@@ -19,5 +19,5 @@ fuzz_target!(|data: (
         .into_iter()
         .map(|(idx, item)| (idx, item.into()))
         .collect();
-    let _ = convert_tpc_items(planetary_data, gravity_data);
+    let _ = convert_tpc_items(planetary_data, gravity_data, false);
 });

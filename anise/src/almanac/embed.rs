@@ -9,24 +9,25 @@ use snafu::ResultExt;
 #[derive(Embed)]
 #[cfg_attr(not(docsrs), folder = "$CARGO_MANIFEST_DIR/../data/")]
 #[cfg_attr(not(docsrs), include = "de440s.bsp")]
-#[cfg_attr(not(docsrs), include = "pck11.pca")]
+#[cfg_attr(not(docsrs), include = "pck11_earth_iers_tt.pca")]
 #[cfg_attr(docsrs, folder = "$OUT_DIR")]
 struct AstroData;
 
 impl Almanac {
-    /// Provides planetary ephemerides from 2024-01-01 until 2035-01-01. Also provides planetary constants data (from the PCK11 kernel).
+    /// Provides planetary ephemerides from 2024-01-01 until 2035-01-01. Also provides planetary constants data (from the recommended `pck11_earth_iers_tt.pca` kernel).
     ///
     /// Until <https://github.com/nyx-space/anise/issues/269>, this will provide 100 years of data
     pub fn until_2035() -> AlmanacResult<Self> {
         use bytes::Bytes;
-        // Regularly refer to https://github.com/nyx-space/anise/blob/master/data/ci_config.dhall for the latest CRC, although it should not change between minor versions!
-        let pck11 = AstroData::get("pck11.pca").ok_or(AlmanacError::GenericError {
-            err: "could not find pck11.pca in embedded files".to_string(),
-        })?;
+        // Regularly refer to https://github.com/nyx-space/anise/blob/master/data/latest.dhall for the latest CRC, although it should not change between minor versions!
+        let pck11 =
+            AstroData::get("pck11_earth_iers_tt.pca").ok_or(AlmanacError::GenericError {
+                err: "could not find pck11_earth_iers_tt.pca in embedded files".to_string(),
+            })?;
         let almanac = Almanac::default().with_planetary_data(
             PlanetaryDataSet::try_from_bytes(Bytes::copy_from_slice(&pck11.data)).context(
                 TLDataSetSnafu {
-                    action: "loading PCK11 from embedded file",
+                    action: "loading pck11_earth_iers_tt.pca from embedded file",
                 },
             )?,
         );
@@ -53,8 +54,9 @@ mod ut_embed {
 
     #[test]
     fn test_limited_set() {
-        // Check only PCK11 is present
-        assert!(AstroData::get("pck11.pca").is_some());
+        // Check only PCK11 Earth IERS TT is present
+        assert!(AstroData::get("pck11_earth_iers_tt.pca").is_some());
+        assert!(AstroData::get("pck11.pca").is_none());
         assert!(AstroData::get("pck08.pca").is_none());
         // Check only one planetary ephem is present
         assert!(AstroData::get("de440s.bsp").is_some());

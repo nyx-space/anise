@@ -12,7 +12,7 @@ use hifitime::Epoch;
 fn test_load_ctx() {
     dbg!(core::mem::size_of::<Almanac>());
 
-    let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+    let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc", false).unwrap();
 
     // Load BSP and BPC
     let ctx = Almanac::new("../data/de440.bsp").unwrap();

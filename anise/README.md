@@ -52,7 +52,8 @@ let bpc = BPC::load("../data/earth_latest_high_prec.bpc").unwrap();
 // Build the planetary constants file, which includes the gravitational parameters and the IAU low fidelity rotations
 use anise::naif::kpl::parser::convert_tpc;
 // Note that the PCK variable can also be serialized to disk to avoid having to rebuild it next time.
-let pck = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+// Pass `true` to use the recommended IERS Tech Note 36 TT-compatible Earth GM (398600.4415 km^3/s^2).
+let pck = convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", true).unwrap();
 
 // And add all of these to the Almanac context
 let almanac = ctx
@@ -125,7 +126,8 @@ use anise::prelude::*;
 use anise::naif::kpl::parser::convert_tpc;
 
 // Note that the ASN1 ANISE format for planetary data also stores the gravity parameters, so we must convert both at once into a single ANISE file.
-let planetary_data = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+// Pass `true` to use the recommended IERS Tech Note 36 TT-compatible Earth GM (398600.4415 km^3/s^2).
+let planetary_data = convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", true).unwrap();
 
 let almanac = Almanac::default().with_planetary_data(planetary_data);
 
@@ -170,22 +172,23 @@ println!("{state}");
 
 [![ANISE Validation](https://github.com/nyx-space/anise/actions/workflows/rust.yml/badge.svg)](https://github.com/nyx-space/anise/actions/workflows/rust.yml)
 
-ANISE is validated by running the same queries in ANISE and in SPICE (single threaded) in the _Validation_ step linked above. This workflow validates 101,000 BSP queries in the DE440.BSP file, and 7305 queries each frame in the PCK08 file (every day for 20 years), along with thousands of rotations from Earth high precision BPC file.
+ANISE is validated by running the same queries in ANISE and in SPICE (single threaded) in the _Validation_ step linked above. This workflow validates 101,000 BSP queries in the DE440.BSP file, and 7,305 queries for each planetary constants (PCK) frame (every day for 20 years), along with thousands of rotations from Earth high precision BPC file.
 
 **Note:** The PCK data comes from the IAU Reports, which publishes angle, angle rate, and angle acceleration data, expressed in centuries past the J2000 reference epoch.
 ANISE uses Hifitime for time conversions. Hifitime's reliance solely on integers for all time computations eliminates the risk of rounding errors. In contrast, SPICE utilizes floating-point values, which introduces rounding errors in calculations like centuries past J2000. Consequently, you might observe a discrepancy of up to 1 millidegree in rotation angles between SPICE and ANISE. However, this difference is a testament to ANISE's superior precision.
 
 ## Resources / Assets
 
-For convenience, Nyx Space provides a few important SPICE files on a public bucket:
+For convenience, Nyx Space provides kernels on a public bucket:
 
-+ [de440s.bsp](http://public-data.nyxspace.com/anise/de440s.bsp): JPL's latest short-term ephemeris dataset from 1900 until 2050
-+ [de440.bsp](http://public-data.nyxspace.com/anise/de440.bsp): JPL's latest long-term ephemeris dataset
-+ [pck08.pca](http://public-data.nyxspace.com/anise/v0.5/pck08.pca): planetary constants ANISE (`pca`) kernel, built from the JPL gravitational data [gm_de431.tpc](http://public-data.nyxspace.com/anise/gm_de431.tpc) and JPL's plantary constants file [pck00008.tpc](http://public-data.nyxspace.com/anise/pck00008.tpc)
-+ [pck11.pca](http://public-data.nyxspace.com/anise/v0.5/pck11.pca): planetary constants ANISE (`pca`) kernel, built from the JPL gravitational data [gm_de431.tpc](http://public-data.nyxspace.com/anise/gm_de431.tpc) and JPL's plantary constants file [pck00011.tpc](http://public-data.nyxspace.com/anise/pck00011.tpc)
-+ [moon_fk_de440.epa](http://public-data.nyxspace.com/anise/v0.5/moon_fk_de440.epa): Euler Parameter ANISE (`epa`) kernel, built from the JPL Moon Frame Kernel `moon_080317.txt`
++ [de440s.bsp](https://public-data.nyxspace.com/kernels/spk/de440s.bsp): JPL's latest short-term ephemeris dataset from 1900 until 2050
++ [de440.bsp](https://public-data.nyxspace.com/kernels/spk/de440.bsp): JPL's latest long-term ephemeris dataset
++ [pck11_earth_iers_tt.pca](https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca) *(Recommended)*: planetary constants ANISE (`pca`) kernel, built from the IERS Tech Note 36 TT-compatible Earth GM value (`398600.4415 km^3/s^2`, matching EGM2008), JPL gravitational data [gm_de440.tpc](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc), and JPL's planetary constants file [pck00011.tpc](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc). ANISE recommends using this file by default.
++ [pck11.pca](https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11.pca): planetary constants ANISE (`pca`) kernel, built directly from the JPL gravitational data [gm_de440.tpc](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc) and JPL's planetary constants file [pck00011.tpc](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc) (JPL DE440 TDB-compatible Earth GM)
++ [moon_fk_de440_250416.epa](https://public-data.nyxspace.com/kernels/anise/1.0.0/moon_fk_de440_250416.epa): Euler Parameter ANISE (`epa`) kernel, built from the JPL Moon Frame Kernel [moon_de440_250416.tf](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/fk/satellites/moon_de440_250416.tf)
++ [earth_itrf2020_latest.bpc](https://public-data.nyxspace.com/kernels/pck/earth_itrf2020_latest.bpc): daily high-precision ITRF2020 Earth orientation BPC kernel (IAU 2006/2000A CIO theory)
 
-You may load any of these using the `load()` shortcut that will determine the file type upon loading, e.g. `let almanac = Almanac::new("pck08.pca").unwrap();` or in Python `almanac = Almanac("pck08.pca")`. To automatically download remote assets, from the Nyx Cloud or elsewhere, use the MetaAlmanac: `almanac = MetaAlmanac("ci_config.dhall").process(true)` in Python.
+You may load any of these using the `load()` shortcut that will determine the file type upon loading, e.g. `let almanac = Almanac::new("pck11_earth_iers_tt.pca").unwrap();` or in Python `almanac = Almanac("pck11_earth_iers_tt.pca")`. To automatically download remote assets, from the Nyx Cloud or elsewhere, use `MetaAlmanac`: `almanac = MetaAlmanac.latest()` or `almanac = MetaAlmanac("latest.dhall").process(True)` in Python.
 
 ## How-To Guides
 
@@ -245,7 +248,7 @@ use anise::prelude::*;
 use anise::constants::frames::EARTH_ICRS;
 use hifitime::Epoch;
 
-let almanac = Almanac::new("../data/de440s.bsp").unwrap().load("../data/pck08.pca").unwrap();
+let almanac = Almanac::new("../data/de440s.bsp").unwrap().load("../data/pck11_earth_iers_tt.pca").unwrap();
 let epoch = Epoch::from_gregorian_utc_at_midnight(2024, 1, 1);
 let eme2k = almanac.frame_info(EARTH_ICRS).unwrap();
 let orbit = Orbit::try_keplerian_altitude(

@@ -213,9 +213,6 @@ mod fk_ut {
 
     #[test]
     fn test_convert_fk() {
-        use std::path::PathBuf;
-        use std::str::FromStr;
-
         use crate::math::rotation::{DCM, r1, r2, r3};
         let dataset = convert_fk("../data/moon_080317.txt", false).unwrap();
 
@@ -234,9 +231,8 @@ mod fk_ut {
             * r1((0.30 / 3600.0_f64).to_radians());
         assert!((DCM::from(moon_me).rot_mat - expected).norm() < 1e-10);
         println!("CRC32 = {}", dataset.crc32());
-        dataset
-            .save_as(&PathBuf::from_str("../data/moon_fk.epa").unwrap(), true)
-            .unwrap();
+        let out_path = std::env::temp_dir().join("test_convert_fk_moon_fk.epa");
+        dataset.save_as(&out_path, true).unwrap();
     }
 
     #[test]
@@ -287,13 +283,10 @@ mod fk_ut {
 
     #[test]
     fn build_de440_moon_fk() {
-        use std::path::PathBuf;
-        use std::str::FromStr;
-
         use crate::math::rotation::{DCM, r1, r2, r3};
-        let dataset = convert_fk("../data/moon_de440_220930.txt", false).unwrap();
+        let dataset = convert_fk("../data/moon_de440_250416.tf", false).unwrap();
 
-        assert_eq!(dataset.len(), 4, "expected three items");
+        assert_eq!(dataset.len(), 4, "expected four items");
 
         // Check that we've correctly set the names.
         let moon_me = dataset.get_by_name("MOON_ME_DE440_ME421").unwrap();
@@ -307,12 +300,8 @@ mod fk_ut {
             * r2((78.6944 / 3600.0_f64).to_radians())
             * r1((0.2785 / 3600.0_f64).to_radians());
         assert!((DCM::from(moon_me).rot_mat - expected).norm() < 1e-10);
-        println!("CRC32 = {}", dataset.crc32()); // 879707574
-        dataset
-            .save_as(
-                &PathBuf::from_str("../data/moon_fk_de440.epa").unwrap(),
-                true,
-            )
-            .unwrap();
+        println!("CRC32 = {}", dataset.crc32());
+        let out_path = std::env::temp_dir().join("moon_fk_de440_250416.epa");
+        dataset.save_as(&out_path, true).unwrap();
     }
 }

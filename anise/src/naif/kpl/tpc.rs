@@ -148,11 +148,11 @@ fn test_anise_conversion() {
     use bytes::Bytes;
     use std::path::PathBuf;
 
-    let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+    let dataset = convert_tpc("../data/pck00008.tpc", "../data/gm_de440.tpc", false).unwrap();
 
     assert!(!dataset.is_empty(), "should not be empty");
     // Includes the empty entry for the Pluto system barycenter (9).
-    assert_eq!(dataset.lut.by_id.len(), 50);
+    assert_eq!(dataset.lut.by_id.len(), 61);
 
     let path = "../target/gm_pck_08.anise";
 
@@ -177,15 +177,16 @@ fn test_anise_conversion() {
     let reloaded = DataSet::from_bytes(mmap);
     assert_eq!(reloaded, dataset);
 
-    // If all of these work, update the "official" PCA files.
-    let pck08 = convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc").unwrap();
+    // Verify saving converted PCA datasets to a temporary directory without mutating tracked data/.
+    let tmp_dir = std::env::temp_dir();
+    let pck08 = convert_tpc("../data/pck00008.tpc", "../data/gm_de440.tpc", false).unwrap();
     println!("PCK08 checksum = {}", pck08.crc32());
     pck08
-        .save_as(&PathBuf::from("../data/pck08.pca"), true)
+        .save_as(&tmp_dir.join("test_anise_conversion_pck08.pca"), true)
         .unwrap();
-    let pck11 = convert_tpc("../data/pck00011.tpc", "../data/gm_de431.tpc").unwrap();
+    let pck11 = convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", false).unwrap();
     println!("PCK11 checksum = {}", pck11.crc32());
     pck11
-        .save_as(&PathBuf::from("../data/pck11.pca"), true)
+        .save_as(&tmp_dir.join("test_anise_conversion_pck11.pca"), true)
         .unwrap();
 }

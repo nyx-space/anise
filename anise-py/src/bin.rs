@@ -44,7 +44,7 @@ pub(crate) fn exec_gui() -> Result<(), MetaAlmanacError> {
     } else {
         Err(MetaAlmanacError::FetchError {
             error: format!("{OS} not supported by ANISE GUI"),
-            uri: format!("https://public-data.nyxspace.com/anise/v0.9/anise-gui-{OS}.exe"),
+            uri: format!("https://public-data.nyxspace.com/anise/v0.10/anise-gui-{OS}.exe"),
         })
     }
 }

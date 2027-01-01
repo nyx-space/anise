@@ -23,7 +23,7 @@ pub(crate) fn utils(_py: Python, sm: &Bound<PyModule>) -> PyResult<()> {
 }
 
 /// Converts a KPL/FK file, that defines frame constants like fixed rotations, and frame name to ID mappings into the EulerParameterDataSet equivalent ANISE file.
-/// KPL/FK files must be converted into "PCA" (Planetary Constant ANISE) files before being loaded into ANISE.
+/// KPL/FK files must be converted into "EPA" (Euler Parameter ANISE) files before being loaded into ANISE.
 ///
 /// :type fk_file_path: str
 /// :type anise_output_path: str
@@ -50,21 +50,28 @@ fn convert_fk(
 
 /// Converts two KPL/TPC files, one defining the planetary constants as text, and the other defining the gravity parameters, into the PlanetaryDataSet equivalent ANISE file.
 /// KPL/TPC files must be converted into "PCA" (Planetary Constant ANISE) files before being loaded into ANISE.
+/// Set `use_iers_earth_gm=True` to use the recommended IERS Technical Note 36 TT-compatible Earth GM (`398600.4415 km^3/s^2`, matching EGM2008).
 ///
 /// :type pck_file_path: str
 /// :type gm_file_path: str
 /// :type anise_output_path: str
 /// :type overwrite: bool, optional
+/// :type use_iers_earth_gm: bool, optional
 /// :rtype: None
 #[pyfunction]
-#[pyo3(signature = (pck_file_path, gm_file_path, anise_output_path, overwrite=None))]
+#[pyo3(signature = (pck_file_path, gm_file_path, anise_output_path, overwrite=None, use_iers_earth_gm=None))]
 fn convert_tpc(
     pck_file_path: String,
     gm_file_path: String,
     anise_output_path: String,
     overwrite: Option<bool>,
+    use_iers_earth_gm: Option<bool>,
 ) -> Result<(), DataSetError> {
-    let dataset = convert_tpc_rs(pck_file_path, gm_file_path)?;
+    let dataset = convert_tpc_rs(
+        pck_file_path,
+        gm_file_path,
+        use_iers_earth_gm.unwrap_or(false),
+    )?;
 
     dataset.save_as(
         &PathBuf::from(anise_output_path),

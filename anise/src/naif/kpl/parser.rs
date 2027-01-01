@@ -18,7 +18,9 @@ use std::path::Path;
 
 use log::{error, info, warn};
 
-use crate::constants::celestial_objects::{MERCURY, MERCURY_BARYCENTER, VENUS, VENUS_BARYCENTER};
+use crate::constants::celestial_objects::{
+    EARTH, MERCURY, MERCURY_BARYCENTER, VENUS, VENUS_BARYCENTER,
+};
 use crate::constants::orientations::ICRS;
 use crate::math::Matrix3;
 use crate::math::rotation::{DCM, Quaternion, r1, r2, r3};
@@ -33,6 +35,12 @@ use crate::structure::planetocentric::{MAX_NUT_PREC_ANGLES, PlanetaryData};
 use crate::structure::{EulerParameterDataSet, PlanetaryDataSet};
 
 use super::{KPLItem, KPLValue};
+
+// IERS Earth GM should be used in TT compatible reference systems (basically Earth orbiters).
+// IERS defines it as 3.986004418e+05 km^3/s^2 as a TCG-compatible frame but the footnote recommends using ..4415
+// for TT-compatible systems. This also matches the GM value of the EGM2008 gravity field.
+// Source: https://www.iers.org/fileadmin/SharedDocs/Publikationen/EN/IERS/Publications/tn/TechnNote36/tn36_015.pdf
+const IERS_EARTH_GM_KM3_S2: f64 = 398600.4415;
 
 #[derive(Debug, PartialEq, Eq)]
 enum BlockType {
@@ -154,10 +162,11 @@ pub fn parse_bytes<R: BufRead, I: KPLItem>(
 pub fn convert_tpc<P: AsRef<Path> + fmt::Debug>(
     pck: P,
     gm: P,
+    use_iers_earth_gm: bool,
 ) -> Result<PlanetaryDataSet, DataSetError> {
     let gravity_data = parse_file::<_, TPCItem>(gm, false)?;
     let planetary_data = parse_file::<_, TPCItem>(pck, false)?;
-    convert_tpc_items(planetary_data, gravity_data)
+    convert_tpc_items(planetary_data, gravity_data, use_iers_earth_gm)
 }
 
 /// SPICE allows the quadratic term of POLE_RA, POLE_DEC and PM to be omitted, in which case it is
@@ -173,6 +182,7 @@ fn pad_quadratic_term(coeffs: &mut Vec<f64>) {
 pub fn convert_tpc_items(
     mut planetary_data: HashMap<i32, TPCItem>,
     gravity_data: HashMap<i32, TPCItem>,
+    use_iers_earth_gm: bool,
 ) -> Result<PlanetaryDataSet, DataSetError> {
     let mut dataset = PlanetaryDataSet::default();
 
@@ -211,6 +221,11 @@ pub fn convert_tpc_items(
             Some(mu_km3_s2_value) => {
                 match mu_km3_s2_value {
                     KPLValue::Float(mu_km3_s2) => {
+                        let mu_km3_s2 = if use_iers_earth_gm && object_id == EARTH {
+                            IERS_EARTH_GM_KM3_S2
+                        } else {
+                            *mu_km3_s2
+                        };
                         // Build the ellipsoid
                         let ellipsoid = match planetary_data.data.get(&Parameter::Radii) {
                             Some(radii_km) => match radii_km {
@@ -334,7 +349,7 @@ pub fn convert_tpc_items(
                                             } else {
                                                 ICRS
                                             },
-                                            mu_km3_s2: *mu_km3_s2,
+                                            mu_km3_s2,
                                             shape: ellipsoid,
                                             pole_right_ascension: pola_ra,
                                             pole_declination: pola_dec,
@@ -356,7 +371,7 @@ pub fn convert_tpc_items(
                                 // Assume not rotation data available
                                 PlanetaryData {
                                     object_id,
-                                    mu_km3_s2: *mu_km3_s2,
+                                    mu_km3_s2,
                                     shape: ellipsoid,
                                     parent_id: ICRS,
                                     ..Default::default()
@@ -473,6 +488,10 @@ pub fn convert_tpc_items(
         }
     }
 
+    if use_iers_earth_gm && dataset.get_by_id(EARTH).is_err() {
+        warn!("use_iers_earth_gm was set, but Earth (ID {EARTH}) is not present in the dataset");
+    }
+
     info!("added {} items", dataset.lut.by_id.len());
 
     dataset.set_crc32();
@@ -483,7 +502,7 @@ pub fn convert_tpc_items(
 }
 
 /// Converts a KPL/FK file, that defines frame constants like fixed rotations, and frame name to ID mappings into the EulerParameterDataSet equivalent ANISE file.
-/// KPL/FK files must be converted into "PCA" (Planetary Constant ANISE) files before being loaded into ANISE.
+/// KPL/FK files must be converted into "EPA" (Euler Parameter ANISE) files before being loaded into ANISE.
 pub fn convert_fk<P: AsRef<Path> + fmt::Debug>(
     fk_file_path: P,
     show_comments: bool,
@@ -734,7 +753,7 @@ mod tpc_conversion_ut {
     #[case::barycenters_without_planets(&[1, 2], [1, 2])]
     fn gh850_tpc_system_aliases(#[case] ids: &[i32], #[case] expected_ids: [i32; 2]) {
         let planetary = planetary_items_with_gravity(ids);
-        let dataset = convert_tpc_items(planetary, HashMap::new()).unwrap();
+        let dataset = convert_tpc_items(planetary, HashMap::new(), false).unwrap();
 
         assert_eq!(dataset.data.len(), ids.len());
         for &id in ids {
@@ -755,7 +774,7 @@ mod tpc_conversion_ut {
             .unwrap()
             .data
             .remove(&Parameter::GravitationalParameter);
-        let dataset = convert_tpc_items(planetary, HashMap::new()).unwrap();
+        let dataset = convert_tpc_items(planetary, HashMap::new(), false).unwrap();
 
         assert_eq!(dataset.data.len(), 1);
         assert_eq!(
@@ -814,7 +833,7 @@ mod tpc_conversion_ut {
         for max_phase_degree in [i32::MAX, 0, -1, -5] {
             let (planetary, gravity) = tpc_items(max_phase_degree);
             assert!(
-                convert_tpc_items(planetary, gravity).is_err(),
+                convert_tpc_items(planetary, gravity, false).is_err(),
                 "accepted MAX_PHASE_DEGREE of {max_phase_degree}"
             );
         }
@@ -823,7 +842,7 @@ mod tpc_conversion_ut {
     #[test]
     fn accept_in_range_max_phase_degree() {
         let (planetary, gravity) = tpc_items(1);
-        let dataset = convert_tpc_items(planetary, gravity).unwrap();
+        let dataset = convert_tpc_items(planetary, gravity, false).unwrap();
         assert_eq!(dataset.get_by_id(599).unwrap().num_nut_prec_angles, 1);
     }
 
@@ -842,7 +861,7 @@ mod tpc_conversion_ut {
                 12.711923222,
             ]),
         );
-        let dataset = convert_tpc_items(planetary, gravity).unwrap();
+        let dataset = convert_tpc_items(planetary, gravity, false).unwrap();
         let system = dataset.get_by_id(599).unwrap();
         assert_eq!(system.num_nut_prec_angles, 2);
         assert_eq!(system.nut_prec_angles[0].accel_deg, 0.0);
@@ -866,7 +885,7 @@ mod tpc_conversion_ut {
         );
         body.data
             .insert(Parameter::NutPrecRa, KPLValue::Matrix(vec![0.5]));
-        let dataset = convert_tpc_items(planetary, gravity).unwrap();
+        let dataset = convert_tpc_items(planetary, gravity, false).unwrap();
         let body = dataset.get_by_id(599).unwrap();
 
         let pole_ra = body.pole_right_ascension.unwrap();
@@ -897,6 +916,69 @@ mod tpc_conversion_ut {
         assert_eq!(
             assignment.to_value(),
             KPLValue::Matrix(vec![6378.1366, 6378.1366, 6356.7519])
+        );
+    }
+
+    #[test]
+    fn use_iers_earth_gm_applies_with_and_without_pole_orientation() {
+        let make_earth_items = |with_pole: bool| {
+            let mut earth_pck = TPCItem {
+                body_id: Some(EARTH),
+                ..Default::default()
+            };
+            earth_pck.data.insert(
+                Parameter::Radii,
+                KPLValue::Matrix(vec![6378.1366, 6378.1366, 6356.7519]),
+            );
+            if with_pole {
+                earth_pck
+                    .data
+                    .insert(Parameter::PoleRa, KPLValue::Matrix(vec![0.0, -0.641, 0.0]));
+                earth_pck.data.insert(
+                    Parameter::PoleDec,
+                    KPLValue::Matrix(vec![90.0, -0.557, 0.0]),
+                );
+                earth_pck.data.insert(
+                    Parameter::PrimeMeridian,
+                    KPLValue::Matrix(vec![190.147, 360.9856235, 0.0]),
+                );
+            }
+            let mut earth_gm = TPCItem {
+                body_id: Some(EARTH),
+                ..Default::default()
+            };
+            earth_gm.data.insert(
+                Parameter::GravitationalParameter,
+                KPLValue::Float(398600.435507023),
+            );
+            (
+                HashMap::from([(EARTH, earth_pck)]),
+                HashMap::from([(EARTH, earth_gm)]),
+            )
+        };
+
+        // Without pole RA/DEC, use_iers_earth_gm = true must still override Earth GM.
+        let (pck, gm) = make_earth_items(false);
+        let ds_no_pole = convert_tpc_items(pck, gm, true).unwrap();
+        assert_eq!(
+            ds_no_pole.get_by_id(EARTH).unwrap().mu_km3_s2,
+            IERS_EARTH_GM_KM3_S2
+        );
+
+        // With pole RA/DEC, use_iers_earth_gm = true overrides Earth GM.
+        let (pck, gm) = make_earth_items(true);
+        let ds_with_pole = convert_tpc_items(pck, gm, true).unwrap();
+        assert_eq!(
+            ds_with_pole.get_by_id(EARTH).unwrap().mu_km3_s2,
+            IERS_EARTH_GM_KM3_S2
+        );
+
+        // With use_iers_earth_gm = false, original GM from the TPC is preserved.
+        let (pck, gm) = make_earth_items(false);
+        let ds_default = convert_tpc_items(pck, gm, false).unwrap();
+        assert_eq!(
+            ds_default.get_by_id(EARTH).unwrap().mu_km3_s2,
+            398600.435507023
         );
     }
 }

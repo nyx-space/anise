@@ -13,7 +13,7 @@ anise = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 pretty_env_logger = { workspace = true }
 bytes = { workspace = true }
-memmap2 = { workspace = true }
+crc32fast = { workspace = true }
 snafu = { workspace = true }
 log = { workspace = true }
 zerocopy = { workspace = true }

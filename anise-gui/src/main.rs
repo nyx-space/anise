@@ -35,7 +35,7 @@ fn main() {
     };
 
     let _ = eframe::run_native(
-        "ANISE by Nyx Space",
+        "Nyx Space ANISE",
         opts,
         Box::new(|cc| Ok(Box::new(UiApp::new(cc)))),
     );
