@@ -10,7 +10,6 @@ categories = { workspace = true }
 readme = "README.md"
 license = { workspace = true }
 repository = { workspace = true }
-exclude = { workspace = true }
 description = "Core of the ANISE library"
 
 [package.metadata.docs.rs]

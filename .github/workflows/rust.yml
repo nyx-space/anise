@@ -186,6 +186,22 @@ jobs:
         with:
           files: ./lcov.txt
 
+  publish-dry-run:
+    name: Publish dry-run
+    runs-on: ubuntu-latest
+    if: github.ref_type != 'tag'
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Dry-run publish to crates.io
+        run: |
+          cd anise # Jump into the package
+          cargo publish -n
+
   release:
     name: Release
     runs-on: ubuntu-latest
