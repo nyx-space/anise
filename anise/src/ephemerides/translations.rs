@@ -105,6 +105,13 @@ impl Almanac {
                 bwd_nodes[0] = target_id;
                 let mut bwd_len = 0_usize;
 
+                // A body may only ever be the center of loaded segments, e.g. body 1000000000 of the TT-TDB
+                // segment in de442t.bsp. There is no summary for it, so its branch ends there. The other branch
+                // may still reach it, so this error is only returned if the branches do not meet.
+                let mut branch_end_err: Option<EphemerisError> = None;
+                let mut bwd_ended = false;
+                let mut fwd_ended = false;
+
                 // Advance each branch one parent hop per iteration and stop as soon as either branch
                 // hits a node already visited by the other (e.g., Earth and Moon both meet at EMB
                 // in a single step without ever climbing to SSB).
@@ -114,41 +121,58 @@ impl Almanac {
                         let cur_fwd = fwd_nodes[fwd_len];
 
                         // Step the target (backward) branch up to its parent, unless already at the root.
-                        if cur_bwd != root {
-                            let (summary, spk_no, _daf_idx, idx_in_spk) =
-                                self.spk_summary_at_epoch(cur_bwd, epoch_et_s)?;
-                            let next_bwd = summary.center_id;
-                            bwd_hops[bwd_len] = Some((summary, spk_no, idx_in_spk));
-                            bwd_len += 1;
-                            bwd_nodes[bwd_len] = next_bwd;
+                        if !bwd_ended && cur_bwd != root {
+                            match self.spk_summary_at_epoch(cur_bwd, epoch_et_s) {
+                                Ok((summary, spk_no, _daf_idx, idx_in_spk)) => {
+                                    let next_bwd = summary.center_id;
+                                    bwd_hops[bwd_len] = Some((summary, spk_no, idx_in_spk));
+                                    bwd_len += 1;
+                                    bwd_nodes[bwd_len] = next_bwd;
 
-                            // If this parent is already on the observer's visited branch, we've found the common ancestor.
-                            if let Some(pos) =
-                                fwd_nodes[..=fwd_len].iter().position(|&id| id == next_bwd)
-                            {
-                                break 'search (pos, bwd_len);
+                                    // If this parent is already on the observer's visited branch, we've found the common ancestor.
+                                    if let Some(pos) =
+                                        fwd_nodes[..=fwd_len].iter().position(|&id| id == next_bwd)
+                                    {
+                                        break 'search (pos, bwd_len);
+                                    }
+                                }
+                                Err(e) => {
+                                    bwd_ended = true;
+                                    branch_end_err.get_or_insert(e);
+                                }
                             }
                         }
 
                         // Step the observer (forward) branch up to its parent, unless already at the root.
-                        if cur_fwd != root {
-                            let (summary, spk_no, _daf_idx, idx_in_spk) =
-                                self.spk_summary_at_epoch(cur_fwd, epoch_et_s)?;
-                            let next_fwd = summary.center_id;
-                            fwd_hops[fwd_len] = Some((summary, spk_no, idx_in_spk));
-                            fwd_len += 1;
-                            fwd_nodes[fwd_len] = next_fwd;
+                        if !fwd_ended && cur_fwd != root {
+                            match self.spk_summary_at_epoch(cur_fwd, epoch_et_s) {
+                                Ok((summary, spk_no, _daf_idx, idx_in_spk)) => {
+                                    let next_fwd = summary.center_id;
+                                    fwd_hops[fwd_len] = Some((summary, spk_no, idx_in_spk));
+                                    fwd_len += 1;
+                                    fwd_nodes[fwd_len] = next_fwd;
 
-                            // If this parent is already on the target's visited branch, we've found the common ancestor.
-                            if let Some(pos) =
-                                bwd_nodes[..=bwd_len].iter().position(|&id| id == next_fwd)
-                            {
-                                break 'search (fwd_len, pos);
+                                    // If this parent is already on the target's visited branch, we've found the common ancestor.
+                                    if let Some(pos) =
+                                        bwd_nodes[..=bwd_len].iter().position(|&id| id == next_fwd)
+                                    {
+                                        break 'search (fwd_len, pos);
+                                    }
+                                }
+                                Err(e) => {
+                                    fwd_ended = true;
+                                    branch_end_err.get_or_insert(e);
+                                }
                             }
                         }
 
-                        // Both branches reached the ephemeris root without intersecting: disjoint trees.
-                        if bwd_nodes[bwd_len] == root && fwd_nodes[fwd_len] == root {
+                        // Both branches ended without intersecting: disjoint trees.
+                        if (bwd_ended || bwd_nodes[bwd_len] == root)
+                            && (fwd_ended || fwd_nodes[fwd_len] == root)
+                        {
+                            if let Some(err) = branch_end_err {
+                                return Err(err);
+                            }
                             return Err(EphemerisError::TranslationOrigin {
                                 from: Frame::from_ephem_icrs(observer_id).into(),
                                 to: Frame::from_ephem_icrs(target_id).into(),
@@ -381,5 +405,94 @@ impl Almanac {
         }
         new_state.frame = observer_frame.with_orient(state.frame.orientation_id);
         Ok(new_state)
+    }
+}
+
+#[cfg(test)]
+mod translation_ut {
+    use crate::naif::daf::{FileRecord, SummaryRecord};
+    use crate::naif::spk::summary::SPKSummaryRecord;
+    use crate::prelude::*;
+    use zerocopy::IntoBytes;
+
+    /// Builds an SPK of Type 2 segments from (target, center, constant X position in km).
+    fn spk_with_constant_segments(segments: &[(i32, i32, f64)]) -> SPK {
+        const HALF_SPAN_S: f64 = 1e9;
+        // The file record, the summaries and the names take one record of 128 doubles each.
+        const FIRST_DATA_IDX: usize = 3 * 128 + 1;
+
+        let mut file_record = FileRecord::spk("CONST");
+        file_record.forward = 2;
+        file_record.nd = 2;
+        file_record.ni = 6;
+
+        let header = SummaryRecord {
+            next_record: 0.0,
+            prev_record: 0.0,
+            num_summaries: segments.len() as f64,
+        };
+        let mut summaries = header.as_bytes().to_vec();
+        let mut data: Vec<f64> = Vec::new();
+        for (target_id, center_id, x_km) in segments.iter().copied() {
+            let start_idx = FIRST_DATA_IDX + data.len();
+            // One Chebyshev record: midpoint, radius, and two coefficients for each of X, Y and Z.
+            data.extend([0.0, HALF_SPAN_S, x_km, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            // Segment trailer: start epoch, interval length, record size, number of records.
+            data.extend([-HALF_SPAN_S, 2.0 * HALF_SPAN_S, 8.0, 1.0]);
+            let summary = SPKSummaryRecord {
+                start_epoch_et_s: -HALF_SPAN_S,
+                end_epoch_et_s: HALF_SPAN_S,
+                target_id,
+                center_id,
+                frame_id: 1,
+                data_type_i: 2,
+                start_idx: start_idx as i32,
+                end_idx: (FIRST_DATA_IDX + data.len() - 1) as i32,
+            };
+            summaries.extend_from_slice(summary.as_bytes());
+        }
+
+        let mut bytes = file_record.as_bytes().to_vec();
+        bytes.resize(1024, 0);
+        bytes.extend(summaries);
+        bytes.resize(3 * 1024, 0);
+        bytes.extend_from_slice(data.as_bytes());
+
+        SPK::parse(bytes.into()).unwrap()
+    }
+
+    #[test]
+    fn translate_body_that_is_only_a_center() {
+        // As in de442t.bsp, body 1000000000 is the center of a segment but never a target,
+        // and it is not connected to the planetary ephemerides.
+        const CENTER: i32 = 1_000_000_000;
+        const BODY: i32 = 1_000_000_001;
+        const CHILD: i32 = 1_000_000_002;
+        let almanac = Almanac::from_spk(spk_with_constant_segments(&[
+            (3, 0, 5.0),
+            (BODY, CENTER, 10.0),
+            (CHILD, BODY, 2.0),
+        ]));
+        let epoch = Epoch::from_et_seconds(0.0);
+
+        for (target, observer, x_km) in [
+            (BODY, CENTER, 10.0),
+            (CENTER, BODY, -10.0),
+            (CHILD, CENTER, 12.0),
+            (CENTER, CHILD, -12.0),
+        ] {
+            let state = almanac
+                .translate(target, Frame::from_ephem_j2000(observer), epoch, true, None)
+                .unwrap_or_else(|e| panic!("{target} from {observer}: {e}"));
+            assert_eq!(state.radius_km.x, x_km, "{target} from {observer}");
+        }
+
+        // The Earth-Moon barycenter is in another tree: still an error, which names the missing body.
+        for (target, observer) in [(3, BODY), (BODY, 3)] {
+            let err = almanac
+                .translate(target, Frame::from_ephem_j2000(observer), epoch, true, None)
+                .unwrap_err();
+            assert!(err.to_string().contains("1000000000"), "{err}");
+        }
     }
 }
