@@ -221,7 +221,11 @@ pub fn convert_tpc_items(
             Some(mu_km3_s2_value) => {
                 match mu_km3_s2_value {
                     KPLValue::Float(mu_km3_s2) => {
-                        let mut mu_km3_s2 = *mu_km3_s2;
+                        let mu_km3_s2 = if use_iers_earth_gm && object_id == EARTH {
+                            IERS_EARTH_GM_KM3_S2
+                        } else {
+                            *mu_km3_s2
+                        };
                         // Build the ellipsoid
                         let ellipsoid = match planetary_data.data.get(&Parameter::Radii) {
                             Some(radii_km) => match radii_km {
@@ -335,10 +339,6 @@ pub fn convert_tpc_items(
                                             },
                                             None => None,
                                         };
-
-                                        if use_iers_earth_gm && object_id == EARTH {
-                                            mu_km3_s2 = IERS_EARTH_GM_KM3_S2;
-                                        }
 
                                         PlanetaryData {
                                             object_id,
@@ -488,6 +488,10 @@ pub fn convert_tpc_items(
         }
     }
 
+    if use_iers_earth_gm && dataset.get_by_id(EARTH).is_err() {
+        warn!("use_iers_earth_gm was set, but Earth (ID {EARTH}) is not present in the dataset");
+    }
+
     info!("added {} items", dataset.lut.by_id.len());
 
     dataset.set_crc32();
@@ -498,7 +502,7 @@ pub fn convert_tpc_items(
 }
 
 /// Converts a KPL/FK file, that defines frame constants like fixed rotations, and frame name to ID mappings into the EulerParameterDataSet equivalent ANISE file.
-/// KPL/FK files must be converted into "PCA" (Planetary Constant ANISE) files before being loaded into ANISE.
+/// KPL/FK files must be converted into "EPA" (Euler Parameter ANISE) files before being loaded into ANISE.
 pub fn convert_fk<P: AsRef<Path> + fmt::Debug>(
     fk_file_path: P,
     show_comments: bool,
@@ -912,6 +916,69 @@ mod tpc_conversion_ut {
         assert_eq!(
             assignment.to_value(),
             KPLValue::Matrix(vec![6378.1366, 6378.1366, 6356.7519])
+        );
+    }
+
+    #[test]
+    fn use_iers_earth_gm_applies_with_and_without_pole_orientation() {
+        let make_earth_items = |with_pole: bool| {
+            let mut earth_pck = TPCItem {
+                body_id: Some(EARTH),
+                ..Default::default()
+            };
+            earth_pck.data.insert(
+                Parameter::Radii,
+                KPLValue::Matrix(vec![6378.1366, 6378.1366, 6356.7519]),
+            );
+            if with_pole {
+                earth_pck
+                    .data
+                    .insert(Parameter::PoleRa, KPLValue::Matrix(vec![0.0, -0.641, 0.0]));
+                earth_pck.data.insert(
+                    Parameter::PoleDec,
+                    KPLValue::Matrix(vec![90.0, -0.557, 0.0]),
+                );
+                earth_pck.data.insert(
+                    Parameter::PrimeMeridian,
+                    KPLValue::Matrix(vec![190.147, 360.9856235, 0.0]),
+                );
+            }
+            let mut earth_gm = TPCItem {
+                body_id: Some(EARTH),
+                ..Default::default()
+            };
+            earth_gm.data.insert(
+                Parameter::GravitationalParameter,
+                KPLValue::Float(398600.435507023),
+            );
+            (
+                HashMap::from([(EARTH, earth_pck)]),
+                HashMap::from([(EARTH, earth_gm)]),
+            )
+        };
+
+        // Without pole RA/DEC, use_iers_earth_gm = true must still override Earth GM.
+        let (pck, gm) = make_earth_items(false);
+        let ds_no_pole = convert_tpc_items(pck, gm, true).unwrap();
+        assert_eq!(
+            ds_no_pole.get_by_id(EARTH).unwrap().mu_km3_s2,
+            IERS_EARTH_GM_KM3_S2
+        );
+
+        // With pole RA/DEC, use_iers_earth_gm = true overrides Earth GM.
+        let (pck, gm) = make_earth_items(true);
+        let ds_with_pole = convert_tpc_items(pck, gm, true).unwrap();
+        assert_eq!(
+            ds_with_pole.get_by_id(EARTH).unwrap().mu_km3_s2,
+            IERS_EARTH_GM_KM3_S2
+        );
+
+        // With use_iers_earth_gm = false, original GM from the TPC is preserved.
+        let (pck, gm) = make_earth_items(false);
+        let ds_default = convert_tpc_items(pck, gm, false).unwrap();
+        assert_eq!(
+            ds_default.get_by_id(EARTH).unwrap().mu_km3_s2,
+            398600.435507023
         );
     }
 }

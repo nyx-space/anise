@@ -8,18 +8,21 @@ fn main() {
         time::Duration,
     };
 
-    let client: ureq::Agent = ureq::Agent::config_builder()
+    let client: ureq_build::Agent = ureq_build::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .into();
 
     let embedded_files = [
         (
-            "https://public-data.nyxspace.com/anise/v0.10/pck11.pca",
-            format!("{}/../data/pck11.pca", env!("CARGO_MANIFEST_DIR")),
+            "https://public-data.nyxspace.com/kernels/anise/1.0.0/pck11_earth_iers_tt.pca",
+            format!(
+                "{}/../data/pck11_earth_iers_tt.pca",
+                env!("CARGO_MANIFEST_DIR")
+            ),
         ),
         (
-            "https://public-data.nyxspace.com/anise/de440s.bsp",
+            "https://public-data.nyxspace.com/kernels/spk/de440s.bsp",
             format!("{}/../data/de440s.bsp", env!("CARGO_MANIFEST_DIR")),
         ),
     ];
@@ -36,6 +39,13 @@ fn main() {
     }
 
     for (url, dest_path) in embedded_files {
+        // Reuse already-present non-LFS-pointer files (avoids redundant downloads and supports offline builds)
+        if let Ok(meta) = fs::metadata(&dest_path)
+            && meta.len() > 300
+        {
+            continue;
+        }
+
         let mut resp = client
             .get(url)
             .call()

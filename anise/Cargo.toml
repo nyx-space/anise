@@ -4,13 +4,18 @@ version = { workspace = true }
 authors = { workspace = true }
 edition = { workspace = true }
 homepage = { workspace = true }
+documentation = { workspace = true }
+keywords = { workspace = true }
+categories = { workspace = true }
+readme = "README.md"
 license = { workspace = true }
 repository = { workspace = true }
+exclude = { workspace = true }
 description = "Core of the ANISE library"
 
 [package.metadata.docs.rs]
 all-features = true
-rustdoc-ars = ["--cfg", "docrs", "--generate-link-to-definition"]
+rustdoc-args = ["--cfg", "docsrs", "--generate-link-to-definition"]
 
 [dependencies]
 hifitime = { workspace = true }
@@ -64,7 +69,7 @@ rand = "0.10.0"
 memmap2 = { workspace = true }
 
 [build-dependencies]
-ureq = { version = "3.0.10", default-features = false, optional = true, features = [
+ureq_build = { package = "ureq", version = "3.0.10", default-features = false, optional = true, features = [
     "rustls",
 ] }
 
@@ -72,7 +77,7 @@ ureq = { version = "3.0.10", default-features = false, optional = true, features
 default = ["metaload", "analysis"]
 python = ["pyo3", "pyo3-log", "numpy", "ndarray", "rayon", "hifitime/python"]
 metaload = ["url", "ureq", "platform-dirs", "regex", "serde_dhall", "dhall"]
-embed_ephem = ["rust-embed", "ureq"]
+embed_ephem = ["rust-embed", "dep:ureq_build"]
 analysis = ["rayon", "serde-lexpr", "csv", "hyperdual"]
 # Enabling this flag significantly increases compilation times due to Arrow and Polars.
 validation = []

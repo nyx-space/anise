@@ -869,4 +869,4 @@ def exec_gui() -> None:
     """Launches the ANISE GUI."""
 
 __author__: str = "Christopher Rabotin <christopher.rabotin@gmail.com>"
-__version__: str = "1.0.0-rc"
+__version__: str = "1.0.0"
