@@ -109,9 +109,21 @@ fn main() -> Result<(), CliErrors> {
             let bytes = Bytes::from(std::fs::read(file).map_err(|e| CliErrors::AniseError {
                 source: InputOutputError::IOError { kind: e.kind() },
             })?);
+            // Verify the checksum before decoding anything: the user passed the
+            // expected CRC32 so that a corrupt file is reported as a checksum
+            // mismatch, not masked by a decode error (same order as the DAF
+            // check_then_parse path below).
+            let computed_crc32 = crc32fast::hash(&bytes);
+            ensure!(
+                computed_crc32 == crc32_checksum,
+                ArgumentSnafu {
+                    arg: format!(
+                        "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
+                    )
+                }
+            );
             // Try to load this as a dataset by first trying to load the metadata
             if let Ok(metadata) = Metadata::decode_header(&bytes) {
-                let computed_crc32 = crc32fast::hash(&bytes);
                 // Now, we can load this depending on the kind of data that it is
                 match metadata.dataset_type {
                     DataSetType::NotApplicable => Err(CliErrors::ArgumentError {
@@ -121,14 +133,6 @@ fn main() -> Result<(), CliErrors> {
                         // Decode as spacecraft data
                         let dataset =
                             SpacecraftDataSet::try_from_bytes(bytes).context(CliDataSetSnafu)?;
-                        ensure!(
-                            computed_crc32 == crc32_checksum,
-                            ArgumentSnafu {
-                                arg: format!(
-                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
-                                )
-                            }
-                        );
                         info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
@@ -137,14 +141,6 @@ fn main() -> Result<(), CliErrors> {
                         // Decode as planetary data
                         let dataset =
                             PlanetaryDataSet::try_from_bytes(bytes).context(CliDataSetSnafu)?;
-                        ensure!(
-                            computed_crc32 == crc32_checksum,
-                            ArgumentSnafu {
-                                arg: format!(
-                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
-                                )
-                            }
-                        );
                         info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
@@ -153,14 +149,6 @@ fn main() -> Result<(), CliErrors> {
                         // Decode as euler parameter data
                         let dataset = EulerParameterDataSet::try_from_bytes(bytes)
                             .context(CliDataSetSnafu)?;
-                        ensure!(
-                            computed_crc32 == crc32_checksum,
-                            ArgumentSnafu {
-                                arg: format!(
-                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
-                                )
-                            }
-                        );
                         info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
@@ -168,14 +156,6 @@ fn main() -> Result<(), CliErrors> {
                     DataSetType::LocationData => {
                         let dataset =
                             LocationDataSet::try_from_bytes(bytes).context(CliDataSetSnafu)?;
-                        ensure!(
-                            computed_crc32 == crc32_checksum,
-                            ArgumentSnafu {
-                                arg: format!(
-                                    "{path_str:?} file CRC32 mismatch: got 0x{computed_crc32:08x} ({computed_crc32}), expected 0x{crc32_checksum:08x} ({crc32_checksum})"
-                                )
-                            }
-                        );
                         info!("[OK] Checksum matches");
                         println!("{dataset}");
                         Ok(())
