@@ -11,7 +11,6 @@ use anise::math::rotation::{DCM, EulerParameter};
 use anise::math::{Matrix3, Vector3};
 use anise::naif::kpl::parser::convert_tpc;
 use anise::prelude::Orbit;
-use std::path::PathBuf;
 
 use anise::f64_eq_tol;
 use anise::prelude::*;
@@ -28,27 +27,33 @@ fn fetch_crc32() {
 
 #[test]
 fn test_find_root_from_pca() {
+    let tmp_dir = std::env::temp_dir();
+
     let planetary_data =
         convert_tpc("../data/pck00011.tpc", "../data/gm_de440.tpc", false).unwrap();
+    let pck11_path = tmp_dir.join("test_find_root_pck11.pca");
     // Serialize to disk
-    planetary_data
-        .save_as(&PathBuf::from_str("../data/pck11.pca").unwrap(), true)
-        .unwrap();
+    planetary_data.save_as(&pck11_path, true).unwrap();
 
     println!("PCK11 CRC32: {}", planetary_data.crc32());
 
-    let almanac = Almanac::default().load("../data/pck11.pca").unwrap();
+    let almanac = Almanac::default()
+        .load(&pck11_path.to_string_lossy())
+        .unwrap();
 
     assert_eq!(almanac.try_find_orientation_root(), Ok(ICRS));
 
     let planetary_data =
         convert_tpc("../data/pck00008.tpc", "../data/gm_de431.tpc", false).unwrap();
+    let pck08_path = tmp_dir.join("test_find_root_pck08.pca");
     // Serialize to disk
-    planetary_data
-        .save_as(&PathBuf::from_str("../data/pck08.pca").unwrap(), true)
-        .unwrap();
+    planetary_data.save_as(&pck08_path, true).unwrap();
     println!("PCK08 CRC32: {}", planetary_data.crc32());
-    assert!(Almanac::default().load("../data/pck08.pca").is_ok());
+    assert!(
+        Almanac::default()
+            .load(&pck08_path.to_string_lossy())
+            .is_ok()
+    );
 }
 
 #[test]

@@ -213,9 +213,6 @@ mod fk_ut {
 
     #[test]
     fn test_convert_fk() {
-        use std::path::PathBuf;
-        use std::str::FromStr;
-
         use crate::math::rotation::{DCM, r1, r2, r3};
         let dataset = convert_fk("../data/moon_080317.txt", false).unwrap();
 
@@ -234,9 +231,8 @@ mod fk_ut {
             * r1((0.30 / 3600.0_f64).to_radians());
         assert!((DCM::from(moon_me).rot_mat - expected).norm() < 1e-10);
         println!("CRC32 = {}", dataset.crc32());
-        dataset
-            .save_as(&PathBuf::from_str("../data/moon_fk.epa").unwrap(), true)
-            .unwrap();
+        let out_path = std::env::temp_dir().join("test_convert_fk_moon_fk.epa");
+        dataset.save_as(&out_path, true).unwrap();
     }
 
     #[test]

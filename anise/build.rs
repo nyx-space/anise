@@ -8,7 +8,7 @@ fn main() {
         time::Duration,
     };
 
-    let client: ureq_build::Agent = ureq_build::Agent::config_builder()
+    let client: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .build()
         .into();
